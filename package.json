@@ -1,0 +1,15 @@
+{
+  "name": "quick-tip-overlay",
+  "version": "3.0.0",
+  "description": "Chrome extension for quick selected-text tips via context menu",
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.268",
+    "typescript": "^5.3.3"
+  },
+  "private": true
+}

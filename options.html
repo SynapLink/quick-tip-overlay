@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Quick Tip Overlay v3</h1>
+      <p>Configure selected-text tips and overlay behavior.</p>
+    </header>
+    
+    <form id="settings-form">
+      <div class="card">
+        <h2>API Configuration</h2>
+        <div class="form-group">
+          <label for="provider">API Provider</label>
+          <select id="provider" name="provider">
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI (ChatGPT)</option>
+            <option value="claude">Anthropic Claude</option>
+            <option value="grok">xAI Grok</option>
+            <option value="custom">Custom API</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label for="apiKey">API Key</label>
+          <input type="password" id="apiKey" name="apiKey" placeholder="Enter your API key" autocomplete="off" />
+        </div>
+        
+        <div class="form-group" id="secondaryKeyGroup">
+          <label for="apiKey2">Secondary API Key</label>
+          <input type="password" id="apiKey2" name="apiKey2" placeholder="Optional fallback key" autocomplete="off" />
+        </div>
+        
+        <div class="form-group" id="modelGroup">
+          <label for="model">Model ID</label>
+          <input type="text" id="model" name="model" placeholder="e.g. gemini-1.5-flash" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Prompt Limits</h2>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="simpleWordLimit">Simple Query Max Words</label>
+            <input type="number" id="simpleWordLimit" name="simpleWordLimit" min="1" max="100" />
+          </div>
+          <div class="form-group">
+            <label for="complexWordLimit">Complex Query Max Words</label>
+            <input type="number" id="complexWordLimit" name="complexWordLimit" min="1" max="500" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Overlay Customization</h2>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="bottomOffset">Bottom Offset (px)</label>
+            <input type="number" id="bottomOffset" name="bottomOffset" min="0" max="200" />
+          </div>
+          <div class="form-group">
+            <label for="ttlMs">Display Duration (ms)</label>
+            <input type="number" id="ttlMs" name="ttlMs" min="1000" max="30000" step="100" />
+          </div>
+          <div class="form-group">
+            <label for="textColor">Text Color</label>
+            <input type="color" id="textColor" name="textColor" value="#ffffff" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="flex-between">
+          <div>
+            <h2>Advanced Configuration</h2>
+            <p>Edit raw JSON payload or build a custom API schema.</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="advancedModeToggle" name="advancedModeToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+        
+        <div id="advancedSection" style="display: none; margin-top: 15px;">
+           <textarea id="advancedJson" name="advancedJson" placeholder="Raw JSON snippet..." rows="10"></textarea>
+           <div id="docBlock" class="doc-block"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="save-btn" class="btn-primary">Save Configuration</button>
+        <button type="button" id="reset-btn" class="btn-secondary">Reset All</button>
+      </div>
+
+      <div id="status"></div>
+    </form>
+  </div>
+
+  <button id="theme-toggle" class="theme-button" title="Toggle Theme">Theme</button>
+
+  <script src="dist/options.js"></script>
+</body>
+</html>
