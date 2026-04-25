@@ -10,6 +10,9 @@ A Chrome MV3 extension that sends selected text to a configured provider from th
 - Optional fallback API key for rate-limit recovery
 - Shadow DOM overlay to avoid page style conflicts
 - Works on regular `http` and `https` websites, with on-demand injection fallback for already-open tabs
+- Provider test action in settings
+- Optional loading state and local request history
+- Popup with quick toggles for enablement, copying, loading state, and history
 
 Chrome does not allow extensions to inject scripts into browser-owned pages such as `chrome://`, the Chrome Web Store, or other extension pages.
 

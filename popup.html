@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quick Tip Overlay</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header>
+      <h1>Quick Tip Overlay</h1>
+      <button type="button" id="open-options">Settings</button>
+    </header>
+
+    <section class="summary">
+      <div>
+        <span class="label">Provider</span>
+        <strong id="provider-label">-</strong>
+      </div>
+      <div>
+        <span class="label">Model</span>
+        <strong id="model-label">-</strong>
+      </div>
+    </section>
+
+    <section class="toggles">
+      <label>
+        <input type="checkbox" id="enabled">
+        <span>Enabled</span>
+      </label>
+      <label>
+        <input type="checkbox" id="copyToClipboard">
+        <span>Copy answers</span>
+      </label>
+      <label>
+        <input type="checkbox" id="showLoadingState">
+        <span>Thinking state</span>
+      </label>
+      <label>
+        <input type="checkbox" id="historyEnabled">
+        <span>Local history</span>
+      </label>
+    </section>
+
+    <section class="history-section">
+      <div class="section-header">
+        <h2>Recent</h2>
+        <button type="button" id="clear-history">Clear</button>
+      </div>
+      <ol id="history-list" class="history-list"></ol>
+      <p id="empty-history" class="empty">No saved history.</p>
+    </section>
+  </main>
+
+  <script src="dist/popup.js"></script>
+</body>
+</html>

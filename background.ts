@@ -1,4 +1,5 @@
 interface ExtensionSettings {
+  enabled: boolean;
   provider: string;
   apiKey: string;
   apiKey2?: string;
@@ -7,6 +8,8 @@ interface ExtensionSettings {
   ttlMs: number;
   textColor: string;
   copyToClipboard: boolean;
+  showLoadingState: boolean;
+  historyEnabled: boolean;
   fontFamily: string;
   fontSize: number;
   fontWeight: string;
@@ -18,6 +21,16 @@ interface ExtensionSettings {
   providerConfigs: Record<string, string>;
   simpleWordLimit: number;
   complexWordLimit: number;
+}
+
+interface HistoryEntry {
+  id: string;
+  createdAt: number;
+  provider: string;
+  model: string;
+  pageUrl?: string;
+  selection: string;
+  answer: string;
 }
 
 const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
@@ -92,6 +105,7 @@ const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
 };
 
 const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
+  enabled: true,
   provider: 'gemini',
   apiKey: '',
   apiKey2: '',
@@ -100,6 +114,8 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   ttlMs: 4500,
   textColor: '#ffffff',
   copyToClipboard: false,
+  showLoadingState: true,
+  historyEnabled: false,
   fontFamily: 'system',
   fontSize: 13,
   fontWeight: '400',
@@ -116,9 +132,11 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
 let lastClickTime = 0;
 const RATE_LIMIT_MS = 300;
 const MAX_SELECTION_LENGTH = 2000;
+const MAX_HISTORY_ITEMS = 25;
 
 async function loadSettings(): Promise<Required<ExtensionSettings>> {
   const stored = await chrome.storage.sync.get([
+    'enabled',
     'provider',
     'apiKey',
     'apiKey2',
@@ -127,6 +145,8 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     'ttlMs',
     'textColor',
     'copyToClipboard',
+    'showLoadingState',
+    'historyEnabled',
     'fontFamily',
     'fontSize',
     'fontWeight',
@@ -141,6 +161,7 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
   ]);
 
   return {
+    enabled: stored.enabled ?? DEFAULT_SETTINGS.enabled,
     provider: stored.provider ?? DEFAULT_SETTINGS.provider,
     apiKey: stored.apiKey ?? DEFAULT_SETTINGS.apiKey,
     apiKey2: stored.apiKey2 ?? '',
@@ -149,6 +170,8 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     ttlMs: stored.ttlMs ?? DEFAULT_SETTINGS.ttlMs,
     textColor: stored.textColor ?? DEFAULT_SETTINGS.textColor,
     copyToClipboard: stored.copyToClipboard ?? DEFAULT_SETTINGS.copyToClipboard,
+    showLoadingState: stored.showLoadingState ?? DEFAULT_SETTINGS.showLoadingState,
+    historyEnabled: stored.historyEnabled ?? DEFAULT_SETTINGS.historyEnabled,
     fontFamily: stored.fontFamily ?? DEFAULT_SETTINGS.fontFamily,
     fontSize: stored.fontSize ?? DEFAULT_SETTINGS.fontSize,
     fontWeight: stored.fontWeight ?? DEFAULT_SETTINGS.fontWeight,
@@ -161,6 +184,22 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     simpleWordLimit: stored.simpleWordLimit ?? DEFAULT_SETTINGS.simpleWordLimit,
     complexWordLimit: stored.complexWordLimit ?? DEFAULT_SETTINGS.complexWordLimit
   };
+}
+
+async function appendHistory(entry: Omit<HistoryEntry, 'id' | 'createdAt'>) {
+  const stored = await chrome.storage.local.get('history');
+  const history = Array.isArray(stored.history) ? stored.history as HistoryEntry[] : [];
+  const nextEntry: HistoryEntry = {
+    ...entry,
+    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    createdAt: Date.now(),
+    selection: entry.selection.slice(0, 500),
+    answer: entry.answer.slice(0, 1000)
+  };
+
+  await chrome.storage.local.set({
+    history: [nextEntry, ...history].slice(0, MAX_HISTORY_ITEMS)
+  });
 }
 
 function interpolateValue(value: unknown, replacements: Record<string, string>): unknown {
@@ -342,6 +381,10 @@ async function handleContextMenuClick(
   try {
     const settings = await loadSettings();
 
+    if (!settings.enabled) {
+      return;
+    }
+
     if (!settings.apiKey) {
       await sendOverlayMessage(
         tab.id,
@@ -353,9 +396,29 @@ async function handleContextMenuClick(
       return;
     }
 
+    if (settings.showLoadingState) {
+      await sendOverlayMessage(
+        tab.id,
+        'Thinking...',
+        settings.bottomOffset,
+        Math.max(settings.ttlMs, 30000),
+        settings
+      );
+    }
+
     const answer = await callAIProvider(selection, settings);
 
     await sendOverlayMessage(tab.id, answer, settings.bottomOffset, settings.ttlMs, settings);
+
+    if (settings.historyEnabled) {
+      await appendHistory({
+        provider: settings.provider,
+        model: settings.model,
+        pageUrl: tab.url,
+        selection,
+        answer
+      });
+    }
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown error occurred';
@@ -388,7 +451,36 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.contextMenus.onClicked.addListener(handleContextMenuClick);
 
-// Open Options Page when Extension Icon is clicked
-chrome.action.onClicked.addListener(() => {
-  chrome.runtime.openOptionsPage();
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === 'test-provider') {
+    (async () => {
+      try {
+        const settings = await loadSettings();
+        const answer = await callAIProvider('Reply with exactly one short confirmation word.', settings);
+        sendResponse({ success: true, answer });
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+        sendResponse({ success: false, error: errorMessage });
+      }
+    })();
+    return true;
+  }
+
+  if (message?.type === 'get-history') {
+    (async () => {
+      const stored = await chrome.storage.local.get('history');
+      sendResponse({ success: true, history: Array.isArray(stored.history) ? stored.history : [] });
+    })();
+    return true;
+  }
+
+  if (message?.type === 'clear-history') {
+    (async () => {
+      await chrome.storage.local.set({ history: [] });
+      sendResponse({ success: true });
+    })();
+    return true;
+  }
+
+  return false;
 });

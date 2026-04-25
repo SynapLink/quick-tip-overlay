@@ -16,6 +16,10 @@
     <form id="settings-form">
       <div class="card">
         <h2>API Configuration</h2>
+        <label class="checkbox-row" for="enabled">
+          <input type="checkbox" id="enabled" name="enabled" />
+          <span>Enable extension</span>
+        </label>
         <div class="form-group">
           <label for="provider">API Provider</label>
           <select id="provider" name="provider">
@@ -41,6 +45,7 @@
           <label for="model">Model ID</label>
           <input type="text" id="model" name="model" placeholder="e.g. gemini-1.5-flash" />
         </div>
+        <button type="button" id="test-provider-btn" class="btn-secondary">Test Provider</button>
       </div>
 
       <div class="card">
@@ -76,6 +81,14 @@
         <label class="checkbox-row" for="copyToClipboard">
           <input type="checkbox" id="copyToClipboard" name="copyToClipboard" />
           <span>Copy answer to clipboard</span>
+        </label>
+        <label class="checkbox-row" for="showLoadingState">
+          <input type="checkbox" id="showLoadingState" name="showLoadingState" />
+          <span>Show Thinking state while waiting</span>
+        </label>
+        <label class="checkbox-row" for="historyEnabled">
+          <input type="checkbox" id="historyEnabled" name="historyEnabled" />
+          <span>Save local request history</span>
         </label>
       </div>
 

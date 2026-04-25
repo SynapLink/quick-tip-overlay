@@ -1,4 +1,5 @@
 interface OptionsSettings {
+  enabled: boolean;
   provider: string;
   apiKey: string;
   apiKey2?: string;
@@ -7,6 +8,8 @@ interface OptionsSettings {
   ttlMs: number;
   textColor: string;
   copyToClipboard: boolean;
+  showLoadingState: boolean;
+  historyEnabled: boolean;
   fontFamily: string;
   fontSize: number;
   fontWeight: string;
@@ -109,6 +112,7 @@ const DOCS: Record<string, string> = {
 };
 
 const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
+  enabled: true,
   provider: 'gemini',
   apiKey: '',
   apiKey2: '',
@@ -117,6 +121,8 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   ttlMs: 4500,
   textColor: '#ffffff',
   copyToClipboard: false,
+  showLoadingState: true,
+  historyEnabled: false,
   fontFamily: 'system',
   fontSize: 13,
   fontWeight: '400',
@@ -187,6 +193,7 @@ function updateUIState() {
 
 async function loadOptionsSettings() {
   const stored = await chrome.storage.sync.get([
+    'enabled',
     'provider',
     'apiKey',
     'apiKey2',
@@ -195,6 +202,8 @@ async function loadOptionsSettings() {
     'ttlMs',
     'textColor',
     'copyToClipboard',
+    'showLoadingState',
+    'historyEnabled',
     'fontFamily',
     'fontSize',
     'fontWeight',
@@ -210,6 +219,7 @@ async function loadOptionsSettings() {
   ]);
 
   currentSettings = {
+    enabled: stored.enabled ?? OPTIONS_DEFAULT_SETTINGS.enabled,
     provider: stored.provider || OPTIONS_DEFAULT_SETTINGS.provider,
     apiKey: stored.apiKey || '',
     apiKey2: stored.apiKey2 || '',
@@ -218,6 +228,8 @@ async function loadOptionsSettings() {
     ttlMs: stored.ttlMs ?? OPTIONS_DEFAULT_SETTINGS.ttlMs,
     textColor: stored.textColor || OPTIONS_DEFAULT_SETTINGS.textColor,
     copyToClipboard: stored.copyToClipboard ?? OPTIONS_DEFAULT_SETTINGS.copyToClipboard,
+    showLoadingState: stored.showLoadingState ?? OPTIONS_DEFAULT_SETTINGS.showLoadingState,
+    historyEnabled: stored.historyEnabled ?? OPTIONS_DEFAULT_SETTINGS.historyEnabled,
     fontFamily: stored.fontFamily || OPTIONS_DEFAULT_SETTINGS.fontFamily,
     fontSize: stored.fontSize ?? OPTIONS_DEFAULT_SETTINGS.fontSize,
     fontWeight: stored.fontWeight || OPTIONS_DEFAULT_SETTINGS.fontWeight,
@@ -232,6 +244,7 @@ async function loadOptionsSettings() {
     theme: stored.theme || OPTIONS_DEFAULT_SETTINGS.theme
   };
 
+  (document.getElementById('enabled') as HTMLInputElement).checked = currentSettings.enabled;
   (document.getElementById('provider') as HTMLSelectElement).value = currentSettings.provider;
   (document.getElementById('apiKey') as HTMLInputElement).value = currentSettings.apiKey;
   (document.getElementById('apiKey2') as HTMLInputElement).value = currentSettings.apiKey2 || '';
@@ -240,6 +253,8 @@ async function loadOptionsSettings() {
   (document.getElementById('ttlMs') as HTMLInputElement).value = String(currentSettings.ttlMs);
   (document.getElementById('textColor') as HTMLInputElement).value = currentSettings.textColor;
   (document.getElementById('copyToClipboard') as HTMLInputElement).checked = currentSettings.copyToClipboard;
+  (document.getElementById('showLoadingState') as HTMLInputElement).checked = currentSettings.showLoadingState;
+  (document.getElementById('historyEnabled') as HTMLInputElement).checked = currentSettings.historyEnabled;
   (document.getElementById('fontFamily') as HTMLSelectElement).value = currentSettings.fontFamily;
   (document.getElementById('fontSize') as HTMLInputElement).value = String(currentSettings.fontSize);
   (document.getElementById('fontWeight') as HTMLSelectElement).value = currentSettings.fontWeight;
@@ -278,7 +293,8 @@ function handleAdvancedJsonChange() {
   }
 }
 
-async function saveSettings() {
+async function saveSettings(): Promise<boolean> {
+  const enabled = (document.getElementById('enabled') as HTMLInputElement).checked;
   const provider = (document.getElementById('provider') as HTMLSelectElement).value;
   const apiKey = (document.getElementById('apiKey') as HTMLInputElement).value.trim();
   const apiKey2 = (document.getElementById('apiKey2') as HTMLInputElement).value.trim();
@@ -287,6 +303,8 @@ async function saveSettings() {
   const ttlMs = readNumberInput('ttlMs', OPTIONS_DEFAULT_SETTINGS.ttlMs, 1000, 30000);
   const textColor = readHexColor('textColor', OPTIONS_DEFAULT_SETTINGS.textColor);
   const copyToClipboard = (document.getElementById('copyToClipboard') as HTMLInputElement).checked;
+  const showLoadingState = (document.getElementById('showLoadingState') as HTMLInputElement).checked;
+  const historyEnabled = (document.getElementById('historyEnabled') as HTMLInputElement).checked;
   const fontFamily = (document.getElementById('fontFamily') as HTMLSelectElement).value;
   const fontSize = readNumberInput('fontSize', OPTIONS_DEFAULT_SETTINGS.fontSize, 10, 32);
   const fontWeight = (document.getElementById('fontWeight') as HTMLSelectElement).value;
@@ -306,12 +324,12 @@ async function saveSettings() {
     simpleWordLimit === null ||
     complexWordLimit === null
   ) {
-    return;
+    return false;
   }
 
   if (!apiKey) {
     showStatus('API key is required', true);
-    return;
+    return false;
   }
 
   if (advancedMode) {
@@ -321,11 +339,12 @@ async function saveSettings() {
       currentSettings.providerConfigs[provider] = jsonValue;
     } catch (e) {
       showStatus('Invalid JSON configuration', true);
-      return;
+      return false;
     }
   }
 
   const newSettings: OptionsSettings = {
+    enabled,
     provider,
     apiKey,
     apiKey2,
@@ -334,6 +353,8 @@ async function saveSettings() {
     ttlMs,
     textColor,
     copyToClipboard,
+    showLoadingState,
+    historyEnabled,
     fontFamily,
     fontSize,
     fontWeight,
@@ -351,6 +372,28 @@ async function saveSettings() {
   currentSettings = newSettings;
   await chrome.storage.sync.set(newSettings);
   showStatus('Settings saved successfully!');
+  return true;
+}
+
+async function testProvider() {
+  const testBtn = document.getElementById('test-provider-btn') as HTMLButtonElement;
+  testBtn.disabled = true;
+  testBtn.textContent = 'Testing...';
+
+  try {
+    const saved = await saveSettings();
+    if (!saved) return;
+
+    const response = await chrome.runtime.sendMessage({ type: 'test-provider' });
+    if (response?.success) {
+      showStatus(`Provider test passed: ${response.answer}`);
+    } else {
+      showStatus(`Provider test failed: ${response?.error || 'Unknown error'}`, true);
+    }
+  } finally {
+    testBtn.disabled = false;
+    testBtn.textContent = 'Test Provider';
+  }
 }
 
 function setupEvents() {
@@ -360,6 +403,7 @@ function setupEvents() {
   const advancedToggle = document.getElementById('advancedModeToggle') as HTMLInputElement;
   const jsonArea = document.getElementById('advancedJson') as HTMLTextAreaElement;
   const themeToggle = document.getElementById('theme-toggle') as HTMLButtonElement;
+  const testProviderBtn = document.getElementById('test-provider-btn') as HTMLButtonElement;
 
   themeToggle.addEventListener('click', async () => {
     const currentTheme = document.documentElement.getAttribute('data-theme');
@@ -372,6 +416,7 @@ function setupEvents() {
   providerSelect.addEventListener('change', handleProviderChange);
   advancedToggle.addEventListener('change', updateUIState);
   jsonArea.addEventListener('input', handleAdvancedJsonChange);
+  testProviderBtn.addEventListener('click', testProvider);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

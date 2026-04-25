@@ -14,7 +14,9 @@ interface OverlayMessage {
   borderColor?: string;
 }
 
-if (window.top === window) {
+if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
+  (window as any).__quickTipOverlayLoaded = true;
+
   let overlayContainer: HTMLElement | null = null;
   let hideTimer: number | null = null;
 
