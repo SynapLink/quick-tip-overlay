@@ -4,11 +4,45 @@ interface OverlayMessage {
   bottomOffset: number;
   ttlMs: number;
   textColor?: string;
+  copyToClipboard?: boolean;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: string;
+  highlightEnabled?: boolean;
+  highlightColor?: string;
+  borderEnabled?: boolean;
+  borderColor?: string;
 }
 
 if (window.top === window) {
   let overlayContainer: HTMLElement | null = null;
   let hideTimer: number | null = null;
+
+  const FONT_STACKS: Record<string, string> = {
+    system: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+    serif: 'Georgia, "Times New Roman", Times, serif',
+    mono: '"Cascadia Code", Consolas, "SFMono-Regular", Menlo, Monaco, monospace'
+  };
+
+  function isHexColor(value: unknown): value is string {
+    return typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value);
+  }
+
+  function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+    return typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(max, Math.max(min, value))
+      : fallback;
+  }
+
+  function resolveFontFamily(fontFamily?: string): string {
+    if (!fontFamily) return FONT_STACKS.system;
+    if (FONT_STACKS[fontFamily]) return FONT_STACKS[fontFamily];
+    return /^[\w\s"',-]{1,120}$/.test(fontFamily) ? fontFamily : FONT_STACKS.system;
+  }
+
+  function resolveFontWeight(fontWeight?: string): string {
+    return /^(300|400|500|600|700)$/.test(fontWeight || '') ? fontWeight as string : '400';
+  }
 
   function createOverlay(): HTMLElement {
     if (overlayContainer) {
@@ -45,6 +79,9 @@ if (window.top === window) {
         max-height: 50vh;
         word-wrap: break-word;
         overflow-wrap: break-word;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
         filter: invert(1);
         mix-blend-mode: difference;
       }
@@ -78,7 +115,7 @@ if (window.top === window) {
     return container;
   }
 
-  async function showOverlay(text: string, bottomOffset: number, ttlMs: number, textColor?: string) {
+  async function showOverlay(message: OverlayMessage) {
     const container = createOverlay();
     const shadowRoot = container.getRootNode() as ShadowRoot;
     const textSpan = shadowRoot.querySelector('.overlay-text') as HTMLElement;
@@ -87,29 +124,36 @@ if (window.top === window) {
       return;
     }
 
-    textSpan.textContent = text;
+    textSpan.textContent = message.text;
     
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch (clipboardError) {
-      console.warn('Failed to copy to clipboard:', clipboardError);
+    if (message.copyToClipboard) {
+      try {
+        await navigator.clipboard.writeText(message.text);
+      } catch (clipboardError) {
+        console.warn('Failed to copy to clipboard:', clipboardError);
+      }
     }
     
-    if (bottomOffset !== undefined && bottomOffset !== null) {
-      container.style.bottom = `${bottomOffset}px`;
+    if (message.bottomOffset !== undefined && message.bottomOffset !== null) {
+      container.style.bottom = `${message.bottomOffset}px`;
     }
 
-    if (textColor && /^#[0-9A-Fa-f]{6}$/.test(textColor)) {
-      container.style.color = textColor;
-      if (textColor !== '#ffffff') {
-        container.style.filter = 'none';
-        container.style.mixBlendMode = 'normal';
-      } else {
-        container.style.filter = 'invert(1)';
-        container.style.mixBlendMode = 'difference';
-      }
+    const textColor = isHexColor(message.textColor) ? message.textColor : '#ffffff';
+    const highlightEnabled = Boolean(message.highlightEnabled && isHexColor(message.highlightColor));
+    const borderEnabled = Boolean(message.borderEnabled && isHexColor(message.borderColor));
+
+    container.style.color = textColor;
+    container.style.fontFamily = resolveFontFamily(message.fontFamily);
+    container.style.fontSize = `${clampNumber(message.fontSize, 13, 10, 32)}px`;
+    container.style.fontWeight = resolveFontWeight(message.fontWeight);
+    container.style.backgroundColor = highlightEnabled ? message.highlightColor as string : 'transparent';
+    container.style.borderColor = borderEnabled ? message.borderColor as string : 'transparent';
+    container.style.padding = highlightEnabled || borderEnabled ? '4px 8px' : '0';
+
+    if (textColor !== '#ffffff' || highlightEnabled || borderEnabled) {
+      container.style.filter = 'none';
+      container.style.mixBlendMode = 'normal';
     } else {
-      container.style.color = '#ffffff';
       container.style.filter = 'invert(1)';
       container.style.mixBlendMode = 'difference';
     }
@@ -123,7 +167,7 @@ if (window.top === window) {
     hideTimer = window.setTimeout(() => {
       container.classList.remove('visible');
       hideTimer = null;
-    }, ttlMs);
+    }, message.ttlMs);
   }
 
   chrome.runtime.onMessage.addListener(
@@ -131,7 +175,7 @@ if (window.top === window) {
       if (message && message.type === 'show-overlay') {
         (async () => {
           try {
-            await showOverlay(message.text, message.bottomOffset, message.ttlMs, message.textColor);
+            await showOverlay(message);
             if (sendResponse) {
               sendResponse({ success: true });
             }

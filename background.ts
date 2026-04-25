@@ -6,11 +6,90 @@ interface ExtensionSettings {
   bottomOffset: number;
   ttlMs: number;
   textColor: string;
+  copyToClipboard: boolean;
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: string;
+  highlightEnabled: boolean;
+  highlightColor: string;
+  borderEnabled: boolean;
+  borderColor: string;
   advancedMode: boolean;
   providerConfigs: Record<string, string>;
   simpleWordLimit: number;
   complexWordLimit: number;
 }
+
+const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
+  gemini: JSON.stringify({
+    url: "https://generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent?key={{apiKey}}",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: {
+      contents: [{ parts: [{ text: "{{prompt}}" }] }],
+      generationConfig: { temperature: 0.2 }
+    },
+    responsePath: "candidates[0].content.parts[0].text"
+  }, null, 2),
+  openai: JSON.stringify({
+    url: "https://api.openai.com/v1/chat/completions",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer {{apiKey}}"
+    },
+    body: {
+      model: "{{model}}",
+      messages: [{ role: "user", content: "{{prompt}}" }],
+      temperature: 0.2
+    },
+    responsePath: "choices[0].message.content"
+  }, null, 2),
+  claude: JSON.stringify({
+    url: "https://api.anthropic.com/v1/messages",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": "{{apiKey}}",
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true"
+    },
+    body: {
+      model: "{{model}}",
+      max_tokens: 300,
+      messages: [{ role: "user", content: "{{prompt}}" }]
+    },
+    responsePath: "content[0].text"
+  }, null, 2),
+  grok: JSON.stringify({
+    url: "https://api.x.ai/v1/chat/completions",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer {{apiKey}}"
+    },
+    body: {
+      model: "{{model}}",
+      messages: [{ role: "user", content: "{{prompt}}" }],
+      temperature: 0.2
+    },
+    responsePath: "choices[0].message.content"
+  }, null, 2),
+  custom: JSON.stringify({
+    url: "https://api.example.com/v1/completions",
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer {{apiKey}}"
+    },
+    body: {
+      prompt: "{{prompt}}"
+    },
+    responsePath: "response.text"
+  }, null, 2)
+};
 
 const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   provider: 'gemini',
@@ -20,8 +99,16 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   bottomOffset: 36,
   ttlMs: 4500,
   textColor: '#ffffff',
+  copyToClipboard: false,
+  fontFamily: 'system',
+  fontSize: 13,
+  fontWeight: '400',
+  highlightEnabled: false,
+  highlightColor: '#111111',
+  borderEnabled: false,
+  borderColor: '#ffffff',
   advancedMode: false,
-  providerConfigs: {},
+  providerConfigs: { ...DEFAULT_PROVIDER_CONFIGS },
   simpleWordLimit: 6,
   complexWordLimit: 15
 };
@@ -39,6 +126,14 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     'bottomOffset',
     'ttlMs',
     'textColor',
+    'copyToClipboard',
+    'fontFamily',
+    'fontSize',
+    'fontWeight',
+    'highlightEnabled',
+    'highlightColor',
+    'borderEnabled',
+    'borderColor',
     'advancedMode',
     'providerConfigs',
     'simpleWordLimit',
@@ -53,11 +148,43 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     bottomOffset: stored.bottomOffset ?? DEFAULT_SETTINGS.bottomOffset,
     ttlMs: stored.ttlMs ?? DEFAULT_SETTINGS.ttlMs,
     textColor: stored.textColor ?? DEFAULT_SETTINGS.textColor,
+    copyToClipboard: stored.copyToClipboard ?? DEFAULT_SETTINGS.copyToClipboard,
+    fontFamily: stored.fontFamily ?? DEFAULT_SETTINGS.fontFamily,
+    fontSize: stored.fontSize ?? DEFAULT_SETTINGS.fontSize,
+    fontWeight: stored.fontWeight ?? DEFAULT_SETTINGS.fontWeight,
+    highlightEnabled: stored.highlightEnabled ?? DEFAULT_SETTINGS.highlightEnabled,
+    highlightColor: stored.highlightColor ?? DEFAULT_SETTINGS.highlightColor,
+    borderEnabled: stored.borderEnabled ?? DEFAULT_SETTINGS.borderEnabled,
+    borderColor: stored.borderColor ?? DEFAULT_SETTINGS.borderColor,
     advancedMode: stored.advancedMode ?? false,
-    providerConfigs: stored.providerConfigs ?? {},
+    providerConfigs: { ...DEFAULT_PROVIDER_CONFIGS, ...(stored.providerConfigs ?? {}) },
     simpleWordLimit: stored.simpleWordLimit ?? DEFAULT_SETTINGS.simpleWordLimit,
     complexWordLimit: stored.complexWordLimit ?? DEFAULT_SETTINGS.complexWordLimit
   };
+}
+
+function interpolateValue(value: unknown, replacements: Record<string, string>): unknown {
+  if (typeof value === 'string') {
+    return Object.entries(replacements).reduce(
+      (result, [key, replacement]) => result.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), replacement),
+      value
+    );
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => interpolateValue(item, replacements));
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nestedValue]) => [
+        key,
+        interpolateValue(nestedValue, replacements)
+      ])
+    );
+  }
+
+  return value;
 }
 
 function resolveJsonPath(obj: any, path: string): string | null {
@@ -80,9 +207,7 @@ async function callAIProvider(
   useFallbackKey = false
 ): Promise<string> {
   const truncated = selection.slice(0, MAX_SELECTION_LENGTH);
-  // Escaping explicitly for JSON string interpolation
-  const safePrompt = truncated.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
-  const promptText = `You are an AI assistant. Answer the following query concisely. For simple queries, use 1-${settings.simpleWordLimit} words. For complex questions that require more detail, provide a comprehensive answer up to ${settings.complexWordLimit} words: ${safePrompt}`;
+  const promptText = `Answer the following query concisely. For simple queries, use 1-${settings.simpleWordLimit} words. For complex questions that require more detail, provide a comprehensive answer up to ${settings.complexWordLimit} words: ${truncated}`;
 
   const apiKey = useFallbackKey && settings.apiKey2 ? settings.apiKey2 : settings.apiKey;
   
@@ -90,21 +215,19 @@ async function callAIProvider(
     throw new Error('No API key available');
   }
 
-  // Determine what JSON config to use
   let configString = settings.providerConfigs[settings.provider];
   if (!configString) {
     throw new Error('Config missing for provider: ' + settings.provider);
   }
 
-  // String replacements
-  let interpolatedString = configString
-    .replace(/\{\{apiKey\}\}/g, apiKey)
-    .replace(/\{\{model\}\}/g, settings.model)
-    .replace(/\{\{prompt\}\}/g, promptText);
-
   let configObj: any;
   try {
-    configObj = JSON.parse(interpolatedString);
+    const templateObj = JSON.parse(configString);
+    configObj = interpolateValue(templateObj, {
+      apiKey,
+      model: settings.model,
+      prompt: promptText
+    });
   } catch (e) {
     throw new Error('Advanced JSON config parsing failed: ' + String(e));
   }
@@ -152,7 +275,7 @@ async function sendOverlayMessage(
   text: string,
   bottomOffset: number,
   ttlMs: number,
-  textColor: string
+  settings: Required<ExtensionSettings>
 ) {
   try {
     await chrome.scripting.executeScript({
@@ -167,7 +290,15 @@ async function sendOverlayMessage(
       text: text,
       bottomOffset: bottomOffset,
       ttlMs: ttlMs,
-      textColor: textColor,
+      textColor: settings.textColor,
+      copyToClipboard: settings.copyToClipboard,
+      fontFamily: settings.fontFamily,
+      fontSize: settings.fontSize,
+      fontWeight: settings.fontWeight,
+      highlightEnabled: settings.highlightEnabled,
+      highlightColor: settings.highlightColor,
+      borderEnabled: settings.borderEnabled,
+      borderColor: settings.borderColor,
     }).catch(() => null);
     
   } catch (msgError) {
@@ -179,7 +310,15 @@ async function sendOverlayMessage(
         text: text,
         bottomOffset: bottomOffset,
         ttlMs: ttlMs,
-        textColor: textColor,
+        textColor: settings.textColor,
+        copyToClipboard: settings.copyToClipboard,
+        fontFamily: settings.fontFamily,
+        fontSize: settings.fontSize,
+        fontWeight: settings.fontWeight,
+        highlightEnabled: settings.highlightEnabled,
+        highlightColor: settings.highlightColor,
+        borderEnabled: settings.borderEnabled,
+        borderColor: settings.borderColor,
       }).catch(() => null);
     } catch (retryError) {}
   }
@@ -209,14 +348,14 @@ async function handleContextMenuClick(
         'Set API key in extension options.',
         settings.bottomOffset,
         settings.ttlMs,
-        settings.textColor
+        settings
       );
       return;
     }
 
     const answer = await callAIProvider(selection, settings);
 
-    await sendOverlayMessage(tab.id, answer, settings.bottomOffset, settings.ttlMs, settings.textColor);
+    await sendOverlayMessage(tab.id, answer, settings.bottomOffset, settings.ttlMs, settings);
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown error occurred';
@@ -227,7 +366,7 @@ async function handleContextMenuClick(
         `Error: ${errorMessage.slice(0, 100)}`,
         DEFAULT_SETTINGS.bottomOffset,
         DEFAULT_SETTINGS.ttlMs,
-        DEFAULT_SETTINGS.textColor
+        DEFAULT_SETTINGS
       );
     }
   }

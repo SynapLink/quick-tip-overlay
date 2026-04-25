@@ -6,6 +6,14 @@ interface OptionsSettings {
   bottomOffset: number;
   ttlMs: number;
   textColor: string;
+  copyToClipboard: boolean;
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: string;
+  highlightEnabled: boolean;
+  highlightColor: string;
+  borderEnabled: boolean;
+  borderColor: string;
   advancedMode: boolean;
   providerConfigs: Record<string, string>;
   simpleWordLimit: number;
@@ -108,6 +116,14 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   bottomOffset: 36,
   ttlMs: 4500,
   textColor: '#ffffff',
+  copyToClipboard: false,
+  fontFamily: 'system',
+  fontSize: 13,
+  fontWeight: '400',
+  highlightEnabled: false,
+  highlightColor: '#111111',
+  borderEnabled: false,
+  borderColor: '#ffffff',
   advancedMode: false,
   providerConfigs: { ...DEFAULT_CONFIGS },
   simpleWordLimit: 6,
@@ -116,6 +132,20 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
 };
 
 let currentSettings: OptionsSettings = { ...OPTIONS_DEFAULT_SETTINGS };
+
+function readNumberInput(id: string, fallback: number, min: number, max: number): number | null {
+  const value = parseInt((document.getElementById(id) as HTMLInputElement).value, 10);
+  if (!Number.isFinite(value) || value < min || value > max) {
+    showStatus(`${id} must be between ${min} and ${max}`, true);
+    return null;
+  }
+  return value;
+}
+
+function readHexColor(id: string, fallback: string): string {
+  const value = (document.getElementById(id) as HTMLInputElement).value.trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : fallback;
+}
 
 function showStatus(message: string, isError = false) {
   const statusEl = document.getElementById('status');
@@ -164,6 +194,14 @@ async function loadOptionsSettings() {
     'bottomOffset',
     'ttlMs',
     'textColor',
+    'copyToClipboard',
+    'fontFamily',
+    'fontSize',
+    'fontWeight',
+    'highlightEnabled',
+    'highlightColor',
+    'borderEnabled',
+    'borderColor',
     'advancedMode',
     'providerConfigs',
     'simpleWordLimit',
@@ -179,8 +217,16 @@ async function loadOptionsSettings() {
     bottomOffset: stored.bottomOffset ?? OPTIONS_DEFAULT_SETTINGS.bottomOffset,
     ttlMs: stored.ttlMs ?? OPTIONS_DEFAULT_SETTINGS.ttlMs,
     textColor: stored.textColor || OPTIONS_DEFAULT_SETTINGS.textColor,
+    copyToClipboard: stored.copyToClipboard ?? OPTIONS_DEFAULT_SETTINGS.copyToClipboard,
+    fontFamily: stored.fontFamily || OPTIONS_DEFAULT_SETTINGS.fontFamily,
+    fontSize: stored.fontSize ?? OPTIONS_DEFAULT_SETTINGS.fontSize,
+    fontWeight: stored.fontWeight || OPTIONS_DEFAULT_SETTINGS.fontWeight,
+    highlightEnabled: stored.highlightEnabled ?? OPTIONS_DEFAULT_SETTINGS.highlightEnabled,
+    highlightColor: stored.highlightColor || OPTIONS_DEFAULT_SETTINGS.highlightColor,
+    borderEnabled: stored.borderEnabled ?? OPTIONS_DEFAULT_SETTINGS.borderEnabled,
+    borderColor: stored.borderColor || OPTIONS_DEFAULT_SETTINGS.borderColor,
     advancedMode: stored.advancedMode || false,
-    providerConfigs: stored.providerConfigs || { ...DEFAULT_CONFIGS },
+    providerConfigs: { ...DEFAULT_CONFIGS, ...(stored.providerConfigs || {}) },
     simpleWordLimit: stored.simpleWordLimit ?? OPTIONS_DEFAULT_SETTINGS.simpleWordLimit,
     complexWordLimit: stored.complexWordLimit ?? OPTIONS_DEFAULT_SETTINGS.complexWordLimit,
     theme: stored.theme || OPTIONS_DEFAULT_SETTINGS.theme
@@ -193,6 +239,14 @@ async function loadOptionsSettings() {
   (document.getElementById('bottomOffset') as HTMLInputElement).value = String(currentSettings.bottomOffset);
   (document.getElementById('ttlMs') as HTMLInputElement).value = String(currentSettings.ttlMs);
   (document.getElementById('textColor') as HTMLInputElement).value = currentSettings.textColor;
+  (document.getElementById('copyToClipboard') as HTMLInputElement).checked = currentSettings.copyToClipboard;
+  (document.getElementById('fontFamily') as HTMLSelectElement).value = currentSettings.fontFamily;
+  (document.getElementById('fontSize') as HTMLInputElement).value = String(currentSettings.fontSize);
+  (document.getElementById('fontWeight') as HTMLSelectElement).value = currentSettings.fontWeight;
+  (document.getElementById('highlightEnabled') as HTMLInputElement).checked = currentSettings.highlightEnabled;
+  (document.getElementById('highlightColor') as HTMLInputElement).value = currentSettings.highlightColor;
+  (document.getElementById('borderEnabled') as HTMLInputElement).checked = currentSettings.borderEnabled;
+  (document.getElementById('borderColor') as HTMLInputElement).value = currentSettings.borderColor;
   (document.getElementById('simpleWordLimit') as HTMLInputElement).value = String(currentSettings.simpleWordLimit);
   (document.getElementById('complexWordLimit') as HTMLInputElement).value = String(currentSettings.complexWordLimit);
   (document.getElementById('advancedModeToggle') as HTMLInputElement).checked = currentSettings.advancedMode;
@@ -229,13 +283,31 @@ async function saveSettings() {
   const apiKey = (document.getElementById('apiKey') as HTMLInputElement).value.trim();
   const apiKey2 = (document.getElementById('apiKey2') as HTMLInputElement).value.trim();
   const model = (document.getElementById('model') as HTMLInputElement).value.trim();
-  const bottomOffset = parseInt((document.getElementById('bottomOffset') as HTMLInputElement).value, 10);
-  const ttlMs = parseInt((document.getElementById('ttlMs') as HTMLInputElement).value, 10);
-  const textColor = (document.getElementById('textColor') as HTMLInputElement).value.trim();
-  const simpleWordLimit = parseInt((document.getElementById('simpleWordLimit') as HTMLInputElement).value, 10);
-  const complexWordLimit = parseInt((document.getElementById('complexWordLimit') as HTMLInputElement).value, 10);
+  const bottomOffset = readNumberInput('bottomOffset', OPTIONS_DEFAULT_SETTINGS.bottomOffset, 0, 200);
+  const ttlMs = readNumberInput('ttlMs', OPTIONS_DEFAULT_SETTINGS.ttlMs, 1000, 30000);
+  const textColor = readHexColor('textColor', OPTIONS_DEFAULT_SETTINGS.textColor);
+  const copyToClipboard = (document.getElementById('copyToClipboard') as HTMLInputElement).checked;
+  const fontFamily = (document.getElementById('fontFamily') as HTMLSelectElement).value;
+  const fontSize = readNumberInput('fontSize', OPTIONS_DEFAULT_SETTINGS.fontSize, 10, 32);
+  const fontWeight = (document.getElementById('fontWeight') as HTMLSelectElement).value;
+  const highlightEnabled = (document.getElementById('highlightEnabled') as HTMLInputElement).checked;
+  const highlightColor = readHexColor('highlightColor', OPTIONS_DEFAULT_SETTINGS.highlightColor);
+  const borderEnabled = (document.getElementById('borderEnabled') as HTMLInputElement).checked;
+  const borderColor = readHexColor('borderColor', OPTIONS_DEFAULT_SETTINGS.borderColor);
+  const simpleWordLimit = readNumberInput('simpleWordLimit', OPTIONS_DEFAULT_SETTINGS.simpleWordLimit, 1, 100);
+  const complexWordLimit = readNumberInput('complexWordLimit', OPTIONS_DEFAULT_SETTINGS.complexWordLimit, 1, 500);
   const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+
+  if (
+    bottomOffset === null ||
+    ttlMs === null ||
+    fontSize === null ||
+    simpleWordLimit === null ||
+    complexWordLimit === null
+  ) {
+    return;
+  }
 
   if (!apiKey) {
     showStatus('API key is required', true);
@@ -261,6 +333,14 @@ async function saveSettings() {
     bottomOffset,
     ttlMs,
     textColor,
+    copyToClipboard,
+    fontFamily,
+    fontSize,
+    fontWeight,
+    highlightEnabled,
+    highlightColor,
+    borderEnabled,
+    borderColor,
     advancedMode,
     providerConfigs: currentSettings.providerConfigs,
     simpleWordLimit,
