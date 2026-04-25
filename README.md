@@ -9,6 +9,9 @@ A Chrome MV3 extension that sends selected text to a configured provider from th
 - Configurable model, response length, overlay position, duration, and color
 - Optional fallback API key for rate-limit recovery
 - Shadow DOM overlay to avoid page style conflicts
+- Works on regular `http` and `https` websites, with on-demand injection fallback for already-open tabs
+
+Chrome does not allow extensions to inject scripts into browser-owned pages such as `chrome://`, the Chrome Web Store, or other extension pages.
 
 ## Development
 
