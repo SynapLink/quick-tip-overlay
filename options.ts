@@ -23,6 +23,7 @@ interface OptionsSettings {
   complexWordLimit: number;
   promptTemplate: string;
   systemPrompt: string;
+  geminiSettings: GeminiSettings;
   theme?: string;
 }
 
@@ -31,6 +32,24 @@ const OPTIONS_DEFAULT_SYSTEM_PROMPT =
 
 const OPTIONS_DEFAULT_PROMPT_TEMPLATE =
   'Answer the query concisely. Use around {{simpleWordLimit}} words for simple questions, and up to {{complexWordLimit}} words for ones that need detail.\n\nQuery: {{selection}}';
+
+const OPTIONS_DEFAULT_GEMINI_SETTINGS: GeminiSettings = {
+  temperature: 0.2,
+  topP: 0.95,
+  maxOutputTokens: 512,
+  thinkingLevel: 'default',
+  mediaResolution: 'default',
+  stopSequences: [],
+  safetyThreshold: 'default',
+  googleSearch: false,
+  urlContext: false,
+  googleMaps: false,
+  codeExecution: false,
+  functionCalling: false,
+  functionDeclarations: '',
+  structuredOutput: false,
+  responseSchema: ''
+};
 
 const DEFAULT_CONFIGS: Record<string, string> = {
   gemini: JSON.stringify({
@@ -153,6 +172,7 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   complexWordLimit: 15,
   promptTemplate: OPTIONS_DEFAULT_PROMPT_TEMPLATE,
   systemPrompt: OPTIONS_DEFAULT_SYSTEM_PROMPT,
+  geminiSettings: { ...OPTIONS_DEFAULT_GEMINI_SETTINGS },
   theme: 'dark'
 };
 
@@ -165,6 +185,96 @@ function readNumberInput(id: string, fallback: number, min: number, max: number)
     return null;
   }
   return value;
+}
+
+function readFloatInput(id: string, min: number, max: number): number | null {
+  const value = parseFloat((document.getElementById(id) as HTMLInputElement).value);
+  if (!Number.isFinite(value) || value < min || value > max) {
+    showStatus(`${id} must be between ${min} and ${max}`, true);
+    return null;
+  }
+  return value;
+}
+
+function isJsonArray(value: string): boolean {
+  try {
+    return Array.isArray(JSON.parse(value));
+  } catch (e) {
+    return false;
+  }
+}
+
+function isJsonObject(value: string): boolean {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch (e) {
+    return false;
+  }
+}
+
+function populateGeminiSettings(gs: GeminiSettings) {
+  (document.getElementById('gemTemperature') as HTMLInputElement).value = String(gs.temperature);
+  (document.getElementById('gemTopP') as HTMLInputElement).value = String(gs.topP);
+  (document.getElementById('gemMaxOutputTokens') as HTMLInputElement).value = String(gs.maxOutputTokens);
+  (document.getElementById('gemThinkingLevel') as HTMLSelectElement).value = gs.thinkingLevel;
+  (document.getElementById('gemMediaResolution') as HTMLSelectElement).value = gs.mediaResolution;
+  (document.getElementById('gemStopSequences') as HTMLInputElement).value = gs.stopSequences.join(', ');
+  (document.getElementById('gemSafetyThreshold') as HTMLSelectElement).value = gs.safetyThreshold;
+  (document.getElementById('gemGoogleSearch') as HTMLInputElement).checked = gs.googleSearch;
+  (document.getElementById('gemUrlContext') as HTMLInputElement).checked = gs.urlContext;
+  (document.getElementById('gemGoogleMaps') as HTMLInputElement).checked = gs.googleMaps;
+  (document.getElementById('gemCodeExecution') as HTMLInputElement).checked = gs.codeExecution;
+  (document.getElementById('gemFunctionCalling') as HTMLInputElement).checked = gs.functionCalling;
+  (document.getElementById('gemFunctionDeclarations') as HTMLTextAreaElement).value = gs.functionDeclarations;
+  (document.getElementById('gemStructuredOutput') as HTMLInputElement).checked = gs.structuredOutput;
+  (document.getElementById('gemResponseSchema') as HTMLTextAreaElement).value = gs.responseSchema;
+}
+
+function readGeminiSettings(): GeminiSettings | null {
+  const temperature = readFloatInput('gemTemperature', 0, 2);
+  const topP = readFloatInput('gemTopP', 0, 1);
+  const maxOutputTokens = readNumberInput('gemMaxOutputTokens', OPTIONS_DEFAULT_GEMINI_SETTINGS.maxOutputTokens, 1, 65536);
+  if (temperature === null || topP === null || maxOutputTokens === null) {
+    return null;
+  }
+
+  const functionCalling = (document.getElementById('gemFunctionCalling') as HTMLInputElement).checked;
+  const functionDeclarations = (document.getElementById('gemFunctionDeclarations') as HTMLTextAreaElement).value.trim();
+  if (functionCalling && functionDeclarations && !isJsonArray(functionDeclarations)) {
+    showStatus('Function declarations must be a JSON array', true);
+    return null;
+  }
+
+  const structuredOutput = (document.getElementById('gemStructuredOutput') as HTMLInputElement).checked;
+  const responseSchema = (document.getElementById('gemResponseSchema') as HTMLTextAreaElement).value.trim();
+  if (structuredOutput && responseSchema && !isJsonObject(responseSchema)) {
+    showStatus('Response schema must be a JSON object', true);
+    return null;
+  }
+
+  const stopSequences = (document.getElementById('gemStopSequences') as HTMLInputElement).value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+
+  return {
+    temperature,
+    topP,
+    maxOutputTokens,
+    thinkingLevel: (document.getElementById('gemThinkingLevel') as HTMLSelectElement).value,
+    mediaResolution: (document.getElementById('gemMediaResolution') as HTMLSelectElement).value,
+    stopSequences,
+    safetyThreshold: (document.getElementById('gemSafetyThreshold') as HTMLSelectElement).value,
+    googleSearch: (document.getElementById('gemGoogleSearch') as HTMLInputElement).checked,
+    urlContext: (document.getElementById('gemUrlContext') as HTMLInputElement).checked,
+    googleMaps: (document.getElementById('gemGoogleMaps') as HTMLInputElement).checked,
+    codeExecution: (document.getElementById('gemCodeExecution') as HTMLInputElement).checked,
+    functionCalling,
+    functionDeclarations,
+    structuredOutput,
+    responseSchema
+  };
 }
 
 function readHexColor(id: string, fallback: string): string {
@@ -188,6 +298,9 @@ function showStatus(message: string, isError = false) {
 function updateUIState() {
   const provider = (document.getElementById('provider') as HTMLSelectElement).value;
   const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
+
+  const geminiCard = document.getElementById('geminiSettingsCard');
+  if (geminiCard) geminiCard.style.display = provider === 'gemini' ? 'block' : 'none';
   
   // Model logic
   const modelInput = document.getElementById('model') as HTMLInputElement;
@@ -236,6 +349,7 @@ async function loadOptionsSettings() {
     'complexWordLimit',
     'promptTemplate',
     'systemPrompt',
+    'geminiSettings',
     'theme'
   ]);
 
@@ -264,6 +378,7 @@ async function loadOptionsSettings() {
     complexWordLimit: stored.complexWordLimit ?? OPTIONS_DEFAULT_SETTINGS.complexWordLimit,
     promptTemplate: stored.promptTemplate ?? OPTIONS_DEFAULT_SETTINGS.promptTemplate,
     systemPrompt: stored.systemPrompt ?? OPTIONS_DEFAULT_SETTINGS.systemPrompt,
+    geminiSettings: { ...OPTIONS_DEFAULT_GEMINI_SETTINGS, ...(stored.geminiSettings || {}) },
     theme: stored.theme || OPTIONS_DEFAULT_SETTINGS.theme
   };
 
@@ -289,6 +404,7 @@ async function loadOptionsSettings() {
   (document.getElementById('complexWordLimit') as HTMLInputElement).value = String(currentSettings.complexWordLimit);
   (document.getElementById('systemPrompt') as HTMLTextAreaElement).value = currentSettings.systemPrompt;
   (document.getElementById('promptTemplate') as HTMLTextAreaElement).value = currentSettings.promptTemplate;
+  populateGeminiSettings(currentSettings.geminiSettings);
   (document.getElementById('advancedModeToggle') as HTMLInputElement).checked = currentSettings.advancedMode;
   document.documentElement.setAttribute('data-theme', currentSettings.theme || 'dark');
 
@@ -373,6 +489,7 @@ async function saveSettings(): Promise<boolean> {
   const systemPrompt = (document.getElementById('systemPrompt') as HTMLTextAreaElement).value.trim();
   const promptTemplate = (document.getElementById('promptTemplate') as HTMLTextAreaElement).value.trim()
     || OPTIONS_DEFAULT_SETTINGS.promptTemplate;
+  const geminiSettings = readGeminiSettings();
   const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
 
@@ -381,7 +498,8 @@ async function saveSettings(): Promise<boolean> {
     ttlMs === null ||
     fontSize === null ||
     simpleWordLimit === null ||
-    complexWordLimit === null
+    complexWordLimit === null ||
+    geminiSettings === null
   ) {
     return false;
   }
@@ -432,6 +550,7 @@ async function saveSettings(): Promise<boolean> {
     complexWordLimit,
     promptTemplate,
     systemPrompt,
+    geminiSettings,
     theme
   };
 

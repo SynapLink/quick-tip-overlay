@@ -80,6 +80,97 @@
         </div>
       </div>
 
+      <div class="card" id="geminiSettingsCard">
+        <h2>Gemini Model Settings</h2>
+        <p class="field-hint">Applied to the Gemini provider and merged into the request body.</p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="gemTemperature">Temperature</label>
+            <input type="number" id="gemTemperature" min="0" max="2" step="0.05" />
+          </div>
+          <div class="form-group">
+            <label for="gemTopP">Top P</label>
+            <input type="number" id="gemTopP" min="0" max="1" step="0.01" />
+          </div>
+          <div class="form-group">
+            <label for="gemMaxOutputTokens">Output length (tokens)</label>
+            <input type="number" id="gemMaxOutputTokens" min="1" max="65536" />
+          </div>
+          <div class="form-group">
+            <label for="gemThinkingLevel">Thinking level</label>
+            <select id="gemThinkingLevel">
+              <option value="default">Default</option>
+              <option value="off">Off</option>
+              <option value="dynamic">Dynamic</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="gemMediaResolution">Media resolution</label>
+            <select id="gemMediaResolution">
+              <option value="default">Default</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="gemSafetyThreshold">Safety filter</label>
+            <select id="gemSafetyThreshold">
+              <option value="default">Default</option>
+              <option value="block_none">Block none</option>
+              <option value="block_few">Block few</option>
+              <option value="block_some">Block some</option>
+              <option value="block_most">Block most</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="gemStopSequences">Stop sequences</label>
+          <input type="text" id="gemStopSequences" placeholder="Comma-separated, e.g. END, STOP" />
+        </div>
+
+        <h3>Tools</h3>
+        <div class="checkbox-grid">
+          <label class="checkbox-row" for="gemGoogleSearch">
+            <input type="checkbox" id="gemGoogleSearch" />
+            <span>Grounding with Google Search</span>
+          </label>
+          <label class="checkbox-row" for="gemUrlContext">
+            <input type="checkbox" id="gemUrlContext" />
+            <span>URL context</span>
+          </label>
+          <label class="checkbox-row" for="gemGoogleMaps">
+            <input type="checkbox" id="gemGoogleMaps" />
+            <span>Grounding with Google Maps</span>
+          </label>
+          <label class="checkbox-row" for="gemCodeExecution">
+            <input type="checkbox" id="gemCodeExecution" />
+            <span>Code execution</span>
+          </label>
+        </div>
+
+        <label class="checkbox-row" for="gemStructuredOutput">
+          <input type="checkbox" id="gemStructuredOutput" />
+          <span>Structured output (JSON)</span>
+        </label>
+        <div class="form-group">
+          <label for="gemResponseSchema">Response schema (JSON object, optional)</label>
+          <textarea id="gemResponseSchema" rows="3" placeholder='{ "type": "object", "properties": { } }'></textarea>
+        </div>
+
+        <label class="checkbox-row" for="gemFunctionCalling">
+          <input type="checkbox" id="gemFunctionCalling" />
+          <span>Function calling</span>
+        </label>
+        <div class="form-group">
+          <label for="gemFunctionDeclarations">Function declarations (JSON array)</label>
+          <textarea id="gemFunctionDeclarations" rows="3" placeholder='[ { "name": "get_time", "description": "...", "parameters": { } } ]'></textarea>
+        </div>
+      </div>
+
       <div class="card">
         <h2>Overlay Customization</h2>
         <div class="form-grid">

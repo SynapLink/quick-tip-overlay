@@ -23,6 +23,28 @@ interface ExtensionSettings {
   complexWordLimit: number;
   promptTemplate: string;
   systemPrompt: string;
+  geminiSettings: GeminiSettings;
+}
+
+// Gemini-only generation controls, merged into the request body for the gemini
+// provider. Anything left at its default ('default' / empty / false) is omitted so
+// the provider config template governs.
+interface GeminiSettings {
+  temperature: number;
+  topP: number;
+  maxOutputTokens: number;
+  thinkingLevel: string;
+  mediaResolution: string;
+  stopSequences: string[];
+  safetyThreshold: string;
+  googleSearch: boolean;
+  urlContext: boolean;
+  googleMaps: boolean;
+  codeExecution: boolean;
+  functionCalling: boolean;
+  functionDeclarations: string;
+  structuredOutput: boolean;
+  responseSchema: string;
 }
 
 const DEFAULT_SYSTEM_PROMPT =
@@ -30,6 +52,52 @@ const DEFAULT_SYSTEM_PROMPT =
 
 const DEFAULT_PROMPT_TEMPLATE =
   'Answer the query concisely. Use around {{simpleWordLimit}} words for simple questions, and up to {{complexWordLimit}} words for ones that need detail.\n\nQuery: {{selection}}';
+
+const DEFAULT_GEMINI_SETTINGS: GeminiSettings = {
+  temperature: 0.2,
+  topP: 0.95,
+  maxOutputTokens: 512,
+  thinkingLevel: 'default',
+  mediaResolution: 'default',
+  stopSequences: [],
+  safetyThreshold: 'default',
+  googleSearch: false,
+  urlContext: false,
+  googleMaps: false,
+  codeExecution: false,
+  functionCalling: false,
+  functionDeclarations: '',
+  structuredOutput: false,
+  responseSchema: ''
+};
+
+const THINKING_BUDGETS: Record<string, number> = {
+  off: 0,
+  dynamic: -1,
+  low: 1024,
+  medium: 8192,
+  high: 24576
+};
+
+const MEDIA_RESOLUTIONS: Record<string, string> = {
+  low: 'MEDIA_RESOLUTION_LOW',
+  medium: 'MEDIA_RESOLUTION_MEDIUM',
+  high: 'MEDIA_RESOLUTION_HIGH'
+};
+
+const SAFETY_THRESHOLDS: Record<string, string> = {
+  block_none: 'BLOCK_NONE',
+  block_few: 'BLOCK_ONLY_HIGH',
+  block_some: 'BLOCK_MEDIUM_AND_ABOVE',
+  block_most: 'BLOCK_LOW_AND_ABOVE'
+};
+
+const SAFETY_CATEGORIES = [
+  'HARM_CATEGORY_HARASSMENT',
+  'HARM_CATEGORY_HATE_SPEECH',
+  'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+  'HARM_CATEGORY_DANGEROUS_CONTENT'
+];
 
 interface HistoryEntry {
   id: string;
@@ -145,7 +213,8 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   simpleWordLimit: 6,
   complexWordLimit: 15,
   promptTemplate: DEFAULT_PROMPT_TEMPLATE,
-  systemPrompt: DEFAULT_SYSTEM_PROMPT
+  systemPrompt: DEFAULT_SYSTEM_PROMPT,
+  geminiSettings: { ...DEFAULT_GEMINI_SETTINGS }
 };
 
 let lastClickTime = 0;
@@ -179,7 +248,8 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     'simpleWordLimit',
     'complexWordLimit',
     'promptTemplate',
-    'systemPrompt'
+    'systemPrompt',
+    'geminiSettings'
   ]);
 
   return {
@@ -206,7 +276,8 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     simpleWordLimit: stored.simpleWordLimit ?? DEFAULT_SETTINGS.simpleWordLimit,
     complexWordLimit: stored.complexWordLimit ?? DEFAULT_SETTINGS.complexWordLimit,
     promptTemplate: stored.promptTemplate ?? DEFAULT_SETTINGS.promptTemplate,
-    systemPrompt: stored.systemPrompt ?? DEFAULT_SETTINGS.systemPrompt
+    systemPrompt: stored.systemPrompt ?? DEFAULT_SETTINGS.systemPrompt,
+    geminiSettings: { ...DEFAULT_GEMINI_SETTINGS, ...(stored.geminiSettings ?? {}) }
   };
 }
 
@@ -375,6 +446,68 @@ async function listProviderModels(provider: string, apiKey: string): Promise<str
   return Array.from(new Set(models)).sort();
 }
 
+function parseJsonObject(value: string): Record<string, unknown> | null {
+  if (!value.trim()) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function parseJsonArray(value: string): unknown[] | null {
+  if (!value.trim()) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function applyGeminiSettings(body: any, gs: GeminiSettings): void {
+  if (!body || typeof body !== 'object') return;
+
+  const generationConfig =
+    body.generationConfig && typeof body.generationConfig === 'object' ? body.generationConfig : {};
+
+  if (Number.isFinite(gs.temperature)) generationConfig.temperature = gs.temperature;
+  if (Number.isFinite(gs.topP)) generationConfig.topP = gs.topP;
+  if (Number.isFinite(gs.maxOutputTokens)) generationConfig.maxOutputTokens = gs.maxOutputTokens;
+  if (gs.stopSequences.length) generationConfig.stopSequences = gs.stopSequences;
+
+  const thinkingBudget = THINKING_BUDGETS[gs.thinkingLevel];
+  if (thinkingBudget !== undefined) generationConfig.thinkingConfig = { thinkingBudget };
+
+  const mediaResolution = MEDIA_RESOLUTIONS[gs.mediaResolution];
+  if (mediaResolution) generationConfig.mediaResolution = mediaResolution;
+
+  if (gs.structuredOutput) {
+    generationConfig.responseMimeType = 'application/json';
+    const schema = parseJsonObject(gs.responseSchema);
+    if (schema) generationConfig.responseSchema = schema;
+  }
+
+  body.generationConfig = generationConfig;
+
+  const threshold = SAFETY_THRESHOLDS[gs.safetyThreshold];
+  if (threshold) {
+    body.safetySettings = SAFETY_CATEGORIES.map((category) => ({ category, threshold }));
+  }
+
+  const tools: any[] = Array.isArray(body.tools) ? [...body.tools] : [];
+  if (gs.googleSearch) tools.push({ googleSearch: {} });
+  if (gs.urlContext) tools.push({ urlContext: {} });
+  if (gs.googleMaps) tools.push({ googleMaps: {} });
+  if (gs.codeExecution) tools.push({ codeExecution: {} });
+  if (gs.functionCalling) {
+    const declarations = parseJsonArray(gs.functionDeclarations);
+    if (declarations && declarations.length) tools.push({ functionDeclarations: declarations });
+  }
+  if (tools.length) body.tools = tools;
+}
+
 async function callAIProvider(
   selection: string,
   settings: Required<ExtensionSettings>,
@@ -409,6 +542,10 @@ async function callAIProvider(
     });
   } catch (e) {
     throw new Error('Advanced JSON config parsing failed: ' + String(e));
+  }
+
+  if (settings.provider === 'gemini' && configObj.body) {
+    applyGeminiSettings(configObj.body, settings.geminiSettings);
   }
 
   const { url, method, headers, body, responsePath } = configObj;
