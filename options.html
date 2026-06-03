@@ -43,7 +43,12 @@
         
         <div class="form-group" id="modelGroup">
           <label for="model">Model ID</label>
-          <input type="text" id="model" name="model" placeholder="e.g. gemini-2.0-flash" />
+          <div class="input-with-button">
+            <input type="text" id="model" name="model" list="model-suggestions" placeholder="e.g. gemini-2.0-flash" autocomplete="off" />
+            <button type="button" id="load-models-btn" class="btn-secondary">Load Models</button>
+          </div>
+          <datalist id="model-suggestions"></datalist>
+          <p class="field-hint" id="model-hint">Click <strong>Load Models</strong> to fetch current model IDs for this provider.</p>
         </div>
         <button type="button" id="test-provider-btn" class="btn-secondary">Test Provider</button>
       </div>

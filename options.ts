@@ -305,6 +305,7 @@ function handleProviderChange() {
     modelInput.value = DEFAULT_MODELS[provider] || '';
   }
 
+  resetModelSuggestions();
   updateUIState();
 }
 
@@ -463,6 +464,52 @@ async function testProvider() {
   }
 }
 
+async function loadModels() {
+  const btn = document.getElementById('load-models-btn') as HTMLButtonElement;
+  const hint = document.getElementById('model-hint') as HTMLElement;
+  const datalist = document.getElementById('model-suggestions') as HTMLDataListElement;
+  const provider = (document.getElementById('provider') as HTMLSelectElement).value;
+  const apiKey = (document.getElementById('apiKey') as HTMLInputElement).value.trim();
+
+  if (provider === 'custom') {
+    hint.textContent = 'Model listing is not available for the custom provider.';
+    return;
+  }
+  if (!apiKey) {
+    hint.textContent = 'Enter an API key first to load models.';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Loading...';
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'list-models', provider, apiKey });
+    if (response?.success && Array.isArray(response.models)) {
+      datalist.textContent = '';
+      for (const id of response.models as string[]) {
+        const option = document.createElement('option');
+        option.value = id;
+        datalist.appendChild(option);
+      }
+      hint.textContent = response.models.length
+        ? `${response.models.length} models loaded. Click the field to pick one.`
+        : 'No models returned for this key.';
+    } else {
+      hint.textContent = `Could not load models: ${response?.error || 'Unknown error'}`;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Load Models';
+  }
+}
+
+function resetModelSuggestions() {
+  const datalist = document.getElementById('model-suggestions') as HTMLDataListElement;
+  const hint = document.getElementById('model-hint') as HTMLElement;
+  datalist.textContent = '';
+  hint.textContent = 'Click Load Models to fetch current model IDs for this provider.';
+}
+
 function setupEvents() {
   const form = document.getElementById('settings-form') as HTMLFormElement;
   const resetBtn = document.getElementById('reset-btn') as HTMLButtonElement;
@@ -480,10 +527,13 @@ function setupEvents() {
     await chrome.storage.sync.set({ theme: newTheme });
   });
 
+  const loadModelsBtn = document.getElementById('load-models-btn') as HTMLButtonElement;
+
   providerSelect.addEventListener('change', handleProviderChange);
   advancedToggle.addEventListener('change', updateUIState);
   jsonArea.addEventListener('input', handleAdvancedJsonChange);
   testProviderBtn.addEventListener('click', testProvider);
+  loadModelsBtn.addEventListener('click', loadModels);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

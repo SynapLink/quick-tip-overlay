@@ -9,6 +9,7 @@ A Chrome MV3 extension that sends selected text to a configured provider from th
 - Editable system prompt and prompt template with `{{selection}}`, `{{simpleWordLimit}}`, and `{{complexWordLimit}}` placeholders
 - Gemini config exposes `system_instruction` and `generationConfig` (temperature, `maxOutputTokens`, `topP`); the key is sent in the `x-goog-api-key` header
 - Custom REST endpoints to any host; host access is requested on save
+- **Load Models** fetches current model IDs from the provider's own `/models` endpoint (Gemini, OpenAI, Anthropic, xAI) into an autocomplete list, so you do not mistype or pick an outdated model
 - Configurable model, response length, overlay position, duration, and color
 - Optional fallback API key for rate-limit recovery, with a 20s request timeout
 - Shadow DOM overlay to avoid page style conflicts

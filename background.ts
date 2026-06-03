@@ -280,6 +280,101 @@ function extractErrorMessage(responseText: string): string {
   return responseText.slice(0, 200);
 }
 
+interface ModelsEndpoint {
+  url: string;
+  headers: Record<string, string>;
+  arrayPath: string;
+  generateContentOnly?: boolean;
+}
+
+// Each built-in provider exposes a model-list endpoint. The custom provider has no
+// standard one, so it is intentionally absent (listing is disabled for it).
+const PROVIDER_MODELS_ENDPOINTS: Record<string, ModelsEndpoint> = {
+  gemini: {
+    url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
+    headers: { 'x-goog-api-key': '{{apiKey}}' },
+    arrayPath: 'models',
+    generateContentOnly: true
+  },
+  openai: {
+    url: 'https://api.openai.com/v1/models',
+    headers: { Authorization: 'Bearer {{apiKey}}' },
+    arrayPath: 'data'
+  },
+  claude: {
+    url: 'https://api.anthropic.com/v1/models?limit=1000',
+    headers: {
+      'x-api-key': '{{apiKey}}',
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    arrayPath: 'data'
+  },
+  grok: {
+    url: 'https://api.x.ai/v1/models',
+    headers: { Authorization: 'Bearer {{apiKey}}' },
+    arrayPath: 'data'
+  }
+};
+
+async function listProviderModels(provider: string, apiKey: string): Promise<string[]> {
+  const endpoint = PROVIDER_MODELS_ENDPOINTS[provider];
+  if (!endpoint) {
+    throw new Error(`Model listing is not available for "${provider}"`);
+  }
+  if (!apiKey) {
+    throw new Error('No API key available');
+  }
+
+  const headers = interpolateValue(endpoint.headers, { apiKey }) as Record<string, string>;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint.url, { method: 'GET', headers, signal: controller.signal });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const responseText = await response.text();
+  if (!response.ok) {
+    throw new Error(`API error (${response.status}): ${extractErrorMessage(responseText)}`);
+  }
+
+  let data: any;
+  try {
+    data = JSON.parse(responseText);
+  } catch (e) {
+    throw new Error('Failed to parse models response JSON');
+  }
+
+  const rawList = endpoint.arrayPath
+    .split('.')
+    .reduce((acc: any, key) => (acc == null ? acc : acc[key]), data);
+
+  if (!Array.isArray(rawList)) {
+    throw new Error('Unexpected models response shape');
+  }
+
+  const models = rawList
+    .filter((item: any) => {
+      if (!endpoint.generateContentOnly) return true;
+      const methods = item?.supportedGenerationMethods;
+      return Array.isArray(methods) ? methods.includes('generateContent') : true;
+    })
+    .map((item: any) => String(item?.id ?? item?.name ?? '').replace(/^models\//, ''))
+    .filter(Boolean);
+
+  return Array.from(new Set(models)).sort();
+}
+
 async function callAIProvider(
   selection: string,
   settings: Required<ExtensionSettings>,
@@ -517,6 +612,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const settings = await loadSettings();
         const answer = await callAIProvider('Reply with exactly one short confirmation word.', settings);
         sendResponse({ success: true, answer });
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+        sendResponse({ success: false, error: errorMessage });
+      }
+    })();
+    return true;
+  }
+
+  if (message?.type === 'list-models') {
+    (async () => {
+      try {
+        const settings = await loadSettings();
+        const provider = message.provider || settings.provider;
+        const apiKey = message.apiKey || settings.apiKey;
+        const models = await listProviderModels(provider, apiKey);
+        sendResponse({ success: true, models });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
         sendResponse({ success: false, error: errorMessage });
