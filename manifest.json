@@ -16,6 +16,10 @@
     "https://api.anthropic.com/*",
     "https://api.x.ai/*"
   ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "background": {
     "service_worker": "dist/background.js"
   },

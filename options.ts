@@ -318,6 +318,36 @@ function handleAdvancedJsonChange() {
   }
 }
 
+function getEffectiveConfigString(provider: string): string {
+  const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
+  if (advancedMode) {
+    const raw = (document.getElementById('advancedJson') as HTMLTextAreaElement).value;
+    if (raw.trim()) return raw;
+  }
+  return currentSettings.providerConfigs[provider] || DEFAULT_CONFIGS[provider] || '';
+}
+
+// Request access to the configured endpoint's origin so custom hosts can be
+// fetched from the service worker. Built-in providers are already in
+// host_permissions, so request() resolves without a prompt for those. Must run
+// inside a user gesture.
+async function ensureHostPermission(provider: string): Promise<void> {
+  let origin: string;
+  try {
+    const config = JSON.parse(getEffectiveConfigString(provider));
+    const url = String(config.url || '').replace(/\{\{[^}]*\}\}/g, '');
+    origin = `${new URL(url).origin}/*`;
+  } catch {
+    return;
+  }
+
+  try {
+    await chrome.permissions.request({ origins: [origin] });
+  } catch {
+    // If the request is rejected the fetch will fail later with a clearer message.
+  }
+}
+
 async function saveSettings(): Promise<boolean> {
   const enabled = (document.getElementById('enabled') as HTMLInputElement).checked;
   const provider = (document.getElementById('provider') as HTMLSelectElement).value;
@@ -403,6 +433,8 @@ async function saveSettings(): Promise<boolean> {
     systemPrompt,
     theme
   };
+
+  await ensureHostPermission(provider);
 
   currentSettings = newSettings;
   await chrome.storage.sync.set(newSettings);
