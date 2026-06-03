@@ -20,7 +20,7 @@ interface HistoryEntry {
 const POPUP_DEFAULT_SETTINGS: PopupSettings = {
   enabled: true,
   provider: 'gemini',
-  model: 'gemma-4-31b-it',
+  model: 'gemini-2.0-flash',
   copyToClipboard: false,
   showLoadingState: true,
   historyEnabled: false

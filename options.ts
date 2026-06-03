@@ -21,19 +21,29 @@ interface OptionsSettings {
   providerConfigs: Record<string, string>;
   simpleWordLimit: number;
   complexWordLimit: number;
+  promptTemplate: string;
+  systemPrompt: string;
   theme?: string;
 }
 
+const OPTIONS_DEFAULT_SYSTEM_PROMPT =
+  'You are a concise assistant. Answer questions about the selected text directly, without preamble.';
+
+const OPTIONS_DEFAULT_PROMPT_TEMPLATE =
+  'Answer the query concisely. Use around {{simpleWordLimit}} words for simple questions, and up to {{complexWordLimit}} words for ones that need detail.\n\nQuery: {{selection}}';
+
 const DEFAULT_CONFIGS: Record<string, string> = {
   gemini: JSON.stringify({
-    url: "https://generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent?key={{apiKey}}",
+    url: "https://generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent",
     method: "POST",
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "x-goog-api-key": "{{apiKey}}"
     },
     body: {
+      system_instruction: { parts: [{ text: "{{system}}" }] },
       contents: [{ parts: [{ text: "{{prompt}}" }] }],
-      generationConfig: { temperature: 0.2 }
+      generationConfig: { temperature: 0.2, maxOutputTokens: 512, topP: 0.95 }
     },
     responsePath: "candidates[0].content.parts[0].text"
   }, null, 2),
@@ -46,7 +56,10 @@ const DEFAULT_CONFIGS: Record<string, string> = {
     },
     body: {
       model: "{{model}}",
-      messages: [{ role: "user", content: "{{prompt}}" }],
+      messages: [
+        { role: "system", content: "{{system}}" },
+        { role: "user", content: "{{prompt}}" }
+      ],
       temperature: 0.2
     },
     responsePath: "choices[0].message.content"
@@ -62,7 +75,8 @@ const DEFAULT_CONFIGS: Record<string, string> = {
     },
     body: {
       model: "{{model}}",
-      max_tokens: 300,
+      max_tokens: 512,
+      system: "{{system}}",
       messages: [{ role: "user", content: "{{prompt}}" }]
     },
     responsePath: "content[0].text"
@@ -76,7 +90,10 @@ const DEFAULT_CONFIGS: Record<string, string> = {
     },
     body: {
       model: "{{model}}",
-      messages: [{ role: "user", content: "{{prompt}}" }],
+      messages: [
+        { role: "system", content: "{{system}}" },
+        { role: "user", content: "{{prompt}}" }
+      ],
       temperature: 0.2
     },
     responsePath: "choices[0].message.content"
@@ -96,7 +113,7 @@ const DEFAULT_CONFIGS: Record<string, string> = {
 };
 
 const DEFAULT_MODELS: Record<string, string> = {
-  gemini: 'gemma-4-31b-it',
+  gemini: 'gemini-2.0-flash',
   openai: 'gpt-5-mini',
   claude: 'claude-haiku-4-5',
   grok: 'grok-4-1-fast-reasoning',
@@ -104,7 +121,7 @@ const DEFAULT_MODELS: Record<string, string> = {
 };
 
 const DOCS: Record<string, string> = {
-  gemini: "<strong>Available Options:</strong><br/>- <code>temperature</code>: Controls randomness (0.0 to 1.0)<br/>- <code>maxOutputTokens</code>: Maximum generated tokens<br/>- <code>topP</code> / <code>topK</code>: Nucleus sampling<br/>Use <code>{{apiKey}}</code>, <code>{{model}}</code>, and <code>{{prompt}}</code> as string replacements.",
+  gemini: "<strong>Available Options:</strong><br/>- <code>temperature</code>: Controls randomness (0.0 to 1.0)<br/>- <code>maxOutputTokens</code>: Maximum generated tokens<br/>- <code>topP</code> / <code>topK</code>: Nucleus sampling<br/>- <code>system_instruction</code>: Persona / behavior (fed from the System Prompt field)<br/>- <code>safetySettings</code>: Add to relax content filters<br/>The key is sent in the <code>x-goog-api-key</code> header. Use <code>{{apiKey}}</code>, <code>{{model}}</code>, <code>{{prompt}}</code>, and <code>{{system}}</code> as string replacements.",
   openai: "<strong>Available Options:</strong><br/>- <code>temperature</code>: Controls randomness (0.0 to 2.0)<br/>- <code>max_tokens</code>: Max length of response<br/>- <code>presence_penalty</code> / <code>frequency_penalty</code>: Repetition control<br/>Use <code>{{apiKey}}</code>, <code>{{model}}</code>, and <code>{{prompt}}</code>.",
   claude: "<strong>Available Options:</strong><br/>- <code>temperature</code>: Controls randomness (0.0 to 1.0)<br/>- <code>max_tokens</code>: Max length of response (Required parameter)<br/>Note: Anthropic CORS requires <code>anthropic-dangerous-direct-browser-access</code> header.<br/>Use <code>{{apiKey}}</code>, <code>{{model}}</code>, and <code>{{prompt}}</code>.",
   grok: "<strong>Available Options:</strong><br/>- <code>temperature</code>: Controls randomness<br/>- <code>max_tokens</code>: Max length of response<br/>Works exactly like OpenAI structure.<br/>Use <code>{{apiKey}}</code>, <code>{{model}}</code>, and <code>{{prompt}}</code>.",
@@ -116,7 +133,7 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   provider: 'gemini',
   apiKey: '',
   apiKey2: '',
-  model: 'gemma-4-31b-it',
+  model: 'gemini-2.0-flash',
   bottomOffset: 36,
   ttlMs: 4500,
   textColor: '#ffffff',
@@ -134,6 +151,8 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   providerConfigs: { ...DEFAULT_CONFIGS },
   simpleWordLimit: 6,
   complexWordLimit: 15,
+  promptTemplate: OPTIONS_DEFAULT_PROMPT_TEMPLATE,
+  systemPrompt: OPTIONS_DEFAULT_SYSTEM_PROMPT,
   theme: 'dark'
 };
 
@@ -215,6 +234,8 @@ async function loadOptionsSettings() {
     'providerConfigs',
     'simpleWordLimit',
     'complexWordLimit',
+    'promptTemplate',
+    'systemPrompt',
     'theme'
   ]);
 
@@ -241,6 +262,8 @@ async function loadOptionsSettings() {
     providerConfigs: { ...DEFAULT_CONFIGS, ...(stored.providerConfigs || {}) },
     simpleWordLimit: stored.simpleWordLimit ?? OPTIONS_DEFAULT_SETTINGS.simpleWordLimit,
     complexWordLimit: stored.complexWordLimit ?? OPTIONS_DEFAULT_SETTINGS.complexWordLimit,
+    promptTemplate: stored.promptTemplate ?? OPTIONS_DEFAULT_SETTINGS.promptTemplate,
+    systemPrompt: stored.systemPrompt ?? OPTIONS_DEFAULT_SETTINGS.systemPrompt,
     theme: stored.theme || OPTIONS_DEFAULT_SETTINGS.theme
   };
 
@@ -264,6 +287,8 @@ async function loadOptionsSettings() {
   (document.getElementById('borderColor') as HTMLInputElement).value = currentSettings.borderColor;
   (document.getElementById('simpleWordLimit') as HTMLInputElement).value = String(currentSettings.simpleWordLimit);
   (document.getElementById('complexWordLimit') as HTMLInputElement).value = String(currentSettings.complexWordLimit);
+  (document.getElementById('systemPrompt') as HTMLTextAreaElement).value = currentSettings.systemPrompt;
+  (document.getElementById('promptTemplate') as HTMLTextAreaElement).value = currentSettings.promptTemplate;
   (document.getElementById('advancedModeToggle') as HTMLInputElement).checked = currentSettings.advancedMode;
   document.documentElement.setAttribute('data-theme', currentSettings.theme || 'dark');
 
@@ -314,6 +339,9 @@ async function saveSettings(): Promise<boolean> {
   const borderColor = readHexColor('borderColor', OPTIONS_DEFAULT_SETTINGS.borderColor);
   const simpleWordLimit = readNumberInput('simpleWordLimit', OPTIONS_DEFAULT_SETTINGS.simpleWordLimit, 1, 100);
   const complexWordLimit = readNumberInput('complexWordLimit', OPTIONS_DEFAULT_SETTINGS.complexWordLimit, 1, 500);
+  const systemPrompt = (document.getElementById('systemPrompt') as HTMLTextAreaElement).value.trim();
+  const promptTemplate = (document.getElementById('promptTemplate') as HTMLTextAreaElement).value.trim()
+    || OPTIONS_DEFAULT_SETTINGS.promptTemplate;
   const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
 
@@ -329,6 +357,11 @@ async function saveSettings(): Promise<boolean> {
 
   if (!apiKey) {
     showStatus('API key is required', true);
+    return false;
+  }
+
+  if (!promptTemplate.includes('{{selection}}')) {
+    showStatus('Prompt template must include {{selection}}', true);
     return false;
   }
 
@@ -366,6 +399,8 @@ async function saveSettings(): Promise<boolean> {
     providerConfigs: currentSettings.providerConfigs,
     simpleWordLimit,
     complexWordLimit,
+    promptTemplate,
+    systemPrompt,
     theme
   };
 

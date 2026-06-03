@@ -43,7 +43,7 @@
         
         <div class="form-group" id="modelGroup">
           <label for="model">Model ID</label>
-          <input type="text" id="model" name="model" placeholder="e.g. gemini-1.5-flash" />
+          <input type="text" id="model" name="model" placeholder="e.g. gemini-2.0-flash" />
         </div>
         <button type="button" id="test-provider-btn" class="btn-secondary">Test Provider</button>
       </div>
@@ -59,6 +59,19 @@
             <label for="complexWordLimit">Complex Query Max Words</label>
             <input type="number" id="complexWordLimit" name="complexWordLimit" min="1" max="500" />
           </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Prompt</h2>
+        <div class="form-group">
+          <label for="systemPrompt">System Prompt</label>
+          <textarea id="systemPrompt" name="systemPrompt" rows="3" placeholder="Persona / behavior sent as the system instruction"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="promptTemplate">Prompt Template</label>
+          <textarea id="promptTemplate" name="promptTemplate" rows="4" placeholder="Must include {{selection}}"></textarea>
+          <p class="field-hint">Placeholders: <code>{{selection}}</code>, <code>{{simpleWordLimit}}</code>, <code>{{complexWordLimit}}</code></p>
         </div>
       </div>
 

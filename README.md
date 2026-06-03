@@ -6,8 +6,10 @@ A Chrome MV3 extension that sends selected text to a configured provider from th
 
 - Right-click selected text and choose **Ask**
 - Supports Gemini, OpenAI-compatible, Anthropic, xAI, and custom REST configurations
+- Editable system prompt and prompt template with `{{selection}}`, `{{simpleWordLimit}}`, and `{{complexWordLimit}}` placeholders
+- Gemini config exposes `system_instruction` and `generationConfig` (temperature, `maxOutputTokens`, `topP`); the key is sent in the `x-goog-api-key` header
 - Configurable model, response length, overlay position, duration, and color
-- Optional fallback API key for rate-limit recovery
+- Optional fallback API key for rate-limit recovery, with a 20s request timeout
 - Shadow DOM overlay to avoid page style conflicts
 - Works on regular `http` and `https` websites, with on-demand injection fallback for already-open tabs
 - Provider test action in settings

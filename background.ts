@@ -21,7 +21,15 @@ interface ExtensionSettings {
   providerConfigs: Record<string, string>;
   simpleWordLimit: number;
   complexWordLimit: number;
+  promptTemplate: string;
+  systemPrompt: string;
 }
+
+const DEFAULT_SYSTEM_PROMPT =
+  'You are a concise assistant. Answer questions about the selected text directly, without preamble.';
+
+const DEFAULT_PROMPT_TEMPLATE =
+  'Answer the query concisely. Use around {{simpleWordLimit}} words for simple questions, and up to {{complexWordLimit}} words for ones that need detail.\n\nQuery: {{selection}}';
 
 interface HistoryEntry {
   id: string;
@@ -35,14 +43,16 @@ interface HistoryEntry {
 
 const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
   gemini: JSON.stringify({
-    url: "https://generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent?key={{apiKey}}",
+    url: "https://generativelanguage.googleapis.com/v1beta/models/{{model}}:generateContent",
     method: "POST",
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "x-goog-api-key": "{{apiKey}}"
     },
     body: {
+      system_instruction: { parts: [{ text: "{{system}}" }] },
       contents: [{ parts: [{ text: "{{prompt}}" }] }],
-      generationConfig: { temperature: 0.2 }
+      generationConfig: { temperature: 0.2, maxOutputTokens: 512, topP: 0.95 }
     },
     responsePath: "candidates[0].content.parts[0].text"
   }, null, 2),
@@ -55,7 +65,10 @@ const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
     },
     body: {
       model: "{{model}}",
-      messages: [{ role: "user", content: "{{prompt}}" }],
+      messages: [
+        { role: "system", content: "{{system}}" },
+        { role: "user", content: "{{prompt}}" }
+      ],
       temperature: 0.2
     },
     responsePath: "choices[0].message.content"
@@ -71,7 +84,8 @@ const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
     },
     body: {
       model: "{{model}}",
-      max_tokens: 300,
+      max_tokens: 512,
+      system: "{{system}}",
       messages: [{ role: "user", content: "{{prompt}}" }]
     },
     responsePath: "content[0].text"
@@ -85,7 +99,10 @@ const DEFAULT_PROVIDER_CONFIGS: Record<string, string> = {
     },
     body: {
       model: "{{model}}",
-      messages: [{ role: "user", content: "{{prompt}}" }],
+      messages: [
+        { role: "system", content: "{{system}}" },
+        { role: "user", content: "{{prompt}}" }
+      ],
       temperature: 0.2
     },
     responsePath: "choices[0].message.content"
@@ -109,7 +126,7 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   provider: 'gemini',
   apiKey: '',
   apiKey2: '',
-  model: 'gemma-4-31b-it',
+  model: 'gemini-2.0-flash',
   bottomOffset: 36,
   ttlMs: 4500,
   textColor: '#ffffff',
@@ -126,13 +143,16 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   advancedMode: false,
   providerConfigs: { ...DEFAULT_PROVIDER_CONFIGS },
   simpleWordLimit: 6,
-  complexWordLimit: 15
+  complexWordLimit: 15,
+  promptTemplate: DEFAULT_PROMPT_TEMPLATE,
+  systemPrompt: DEFAULT_SYSTEM_PROMPT
 };
 
 let lastClickTime = 0;
 const RATE_LIMIT_MS = 300;
 const MAX_SELECTION_LENGTH = 2000;
 const MAX_HISTORY_ITEMS = 25;
+const REQUEST_TIMEOUT_MS = 20000;
 
 async function loadSettings(): Promise<Required<ExtensionSettings>> {
   const stored = await chrome.storage.sync.get([
@@ -157,7 +177,9 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     'advancedMode',
     'providerConfigs',
     'simpleWordLimit',
-    'complexWordLimit'
+    'complexWordLimit',
+    'promptTemplate',
+    'systemPrompt'
   ]);
 
   return {
@@ -182,7 +204,9 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     advancedMode: stored.advancedMode ?? false,
     providerConfigs: { ...DEFAULT_PROVIDER_CONFIGS, ...(stored.providerConfigs ?? {}) },
     simpleWordLimit: stored.simpleWordLimit ?? DEFAULT_SETTINGS.simpleWordLimit,
-    complexWordLimit: stored.complexWordLimit ?? DEFAULT_SETTINGS.complexWordLimit
+    complexWordLimit: stored.complexWordLimit ?? DEFAULT_SETTINGS.complexWordLimit,
+    promptTemplate: stored.promptTemplate ?? DEFAULT_SETTINGS.promptTemplate,
+    systemPrompt: stored.systemPrompt ?? DEFAULT_SETTINGS.systemPrompt
   };
 }
 
@@ -202,12 +226,15 @@ async function appendHistory(entry: Omit<HistoryEntry, 'id' | 'createdAt'>) {
   });
 }
 
+function replacePlaceholders(template: string, replacements: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(replacements, key) ? replacements[key] : match
+  );
+}
+
 function interpolateValue(value: unknown, replacements: Record<string, string>): unknown {
   if (typeof value === 'string') {
-    return Object.entries(replacements).reduce(
-      (result, [key, replacement]) => result.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), replacement),
-      value
-    );
+    return replacePlaceholders(value, replacements);
   }
 
   if (Array.isArray(value)) {
@@ -240,13 +267,30 @@ function resolveJsonPath(obj: any, path: string): string | null {
   }
 }
 
+function extractErrorMessage(responseText: string): string {
+  try {
+    const data = JSON.parse(responseText);
+    const message = data?.error?.message ?? data?.error ?? data?.message;
+    if (typeof message === 'string' && message) {
+      return message.slice(0, 200);
+    }
+  } catch (e) {
+    // fall through to raw text
+  }
+  return responseText.slice(0, 200);
+}
+
 async function callAIProvider(
   selection: string,
   settings: Required<ExtensionSettings>,
   useFallbackKey = false
 ): Promise<string> {
   const truncated = selection.slice(0, MAX_SELECTION_LENGTH);
-  const promptText = `Answer the following query concisely. For simple queries, use 1-${settings.simpleWordLimit} words. For complex questions that require more detail, provide a comprehensive answer up to ${settings.complexWordLimit} words: ${truncated}`;
+  const promptText = replacePlaceholders(settings.promptTemplate, {
+    selection: truncated,
+    simpleWordLimit: String(settings.simpleWordLimit),
+    complexWordLimit: String(settings.complexWordLimit)
+  });
 
   const apiKey = useFallbackKey && settings.apiKey2 ? settings.apiKey2 : settings.apiKey;
   
@@ -265,7 +309,8 @@ async function callAIProvider(
     configObj = interpolateValue(templateObj, {
       apiKey,
       model: settings.model,
-      prompt: promptText
+      prompt: promptText,
+      system: settings.systemPrompt
     });
   } catch (e) {
     throw new Error('Advanced JSON config parsing failed: ' + String(e));
@@ -276,11 +321,25 @@ async function callAIProvider(
   if (!url) throw new Error('API URL is missing in config');
   if (!responsePath) throw new Error('responsePath is missing in config');
 
-  const response = await fetch(url, {
-    method: method || 'POST',
-    headers: headers || { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: method || 'POST',
+      headers: headers || { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timeout);
+  }
 
   const responseText = await response.text();
 
@@ -289,7 +348,7 @@ async function callAIProvider(
       // Retry with fallback key
       return callAIProvider(selection, settings, true);
     }
-    throw new Error(`API error (${response.status}): ${responseText.slice(0, 100)}`);
+    throw new Error(`API error (${response.status}): ${extractErrorMessage(responseText)}`);
   }
 
   let data: any;
@@ -301,7 +360,7 @@ async function callAIProvider(
 
   const extractedText = resolveJsonPath(data, responsePath);
 
-  if (!extractedText) {
+  if (extractedText === null) {
     const responsePreview = responseText.slice(0, 300);
     throw new Error(`Failed to extract text from path '${responsePath}'. Response: ${responsePreview}...`);
   }

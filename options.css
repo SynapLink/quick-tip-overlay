@@ -236,6 +236,12 @@ button:hover {
   border: none;
 }
 
+.field-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+
 .theme-button {
   position: fixed;
   bottom: 24px;
