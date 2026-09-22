@@ -24,8 +24,13 @@ interface OptionsSettings {
   promptTemplate: string;
   systemPrompt: string;
   geminiSettings: GeminiSettings;
+  referenceFileEnabled: boolean;
   theme?: string;
 }
+
+// Caps keep chrome.storage.local well under quota and requests at a sane size.
+const REFERENCE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+const REFERENCE_FILE_MAX_CHARS = 200000;
 
 const OPTIONS_DEFAULT_SYSTEM_PROMPT =
   'You are a concise assistant. Answer questions about the selected text directly, without preamble.';
@@ -173,6 +178,7 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   promptTemplate: OPTIONS_DEFAULT_PROMPT_TEMPLATE,
   systemPrompt: OPTIONS_DEFAULT_SYSTEM_PROMPT,
   geminiSettings: { ...OPTIONS_DEFAULT_GEMINI_SETTINGS },
+  referenceFileEnabled: true,
   theme: 'dark'
 };
 
@@ -350,6 +356,7 @@ async function loadOptionsSettings() {
     'promptTemplate',
     'systemPrompt',
     'geminiSettings',
+    'referenceFileEnabled',
     'theme'
   ]);
 
@@ -379,6 +386,7 @@ async function loadOptionsSettings() {
     promptTemplate: stored.promptTemplate ?? OPTIONS_DEFAULT_SETTINGS.promptTemplate,
     systemPrompt: stored.systemPrompt ?? OPTIONS_DEFAULT_SETTINGS.systemPrompt,
     geminiSettings: { ...OPTIONS_DEFAULT_GEMINI_SETTINGS, ...(stored.geminiSettings || {}) },
+    referenceFileEnabled: stored.referenceFileEnabled ?? OPTIONS_DEFAULT_SETTINGS.referenceFileEnabled,
     theme: stored.theme || OPTIONS_DEFAULT_SETTINGS.theme
   };
 
@@ -405,6 +413,8 @@ async function loadOptionsSettings() {
   (document.getElementById('systemPrompt') as HTMLTextAreaElement).value = currentSettings.systemPrompt;
   (document.getElementById('promptTemplate') as HTMLTextAreaElement).value = currentSettings.promptTemplate;
   populateGeminiSettings(currentSettings.geminiSettings);
+  (document.getElementById('referenceFileEnabled') as HTMLInputElement).checked = currentSettings.referenceFileEnabled;
+  await renderReferenceFileStatus();
   (document.getElementById('advancedModeToggle') as HTMLInputElement).checked = currentSettings.advancedMode;
   document.documentElement.setAttribute('data-theme', currentSettings.theme || 'dark');
 
@@ -490,6 +500,7 @@ async function saveSettings(): Promise<boolean> {
   const promptTemplate = (document.getElementById('promptTemplate') as HTMLTextAreaElement).value.trim()
     || OPTIONS_DEFAULT_SETTINGS.promptTemplate;
   const geminiSettings = readGeminiSettings();
+  const referenceFileEnabled = (document.getElementById('referenceFileEnabled') as HTMLInputElement).checked;
   const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
 
@@ -551,6 +562,7 @@ async function saveSettings(): Promise<boolean> {
     promptTemplate,
     systemPrompt,
     geminiSettings,
+    referenceFileEnabled,
     theme
   };
 
@@ -622,6 +634,81 @@ async function loadModels() {
   }
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function renderReferenceFileStatus() {
+  const status = document.getElementById('referenceFileStatus') as HTMLElement;
+  const removeBtn = document.getElementById('referenceFileRemove') as HTMLButtonElement;
+  const stored = await chrome.storage.local.get('referenceFile');
+  const file = stored.referenceFile;
+
+  if (!file || typeof file.content !== 'string') {
+    status.textContent = 'No file attached.';
+    removeBtn.disabled = true;
+    return;
+  }
+
+  const chars = file.content.length.toLocaleString();
+  status.textContent = `Attached: ${file.name} (${formatBytes(file.size)}, ${chars} characters)` +
+    (file.truncated ? ` - truncated to the first ${REFERENCE_FILE_MAX_CHARS.toLocaleString()} characters.` : '.');
+  removeBtn.disabled = false;
+}
+
+async function handleReferenceFileSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+
+  if (file.size > REFERENCE_FILE_MAX_BYTES) {
+    showStatus(`File is too large (max ${formatBytes(REFERENCE_FILE_MAX_BYTES)})`, true);
+    return;
+  }
+
+  let text: string;
+  try {
+    text = await file.text();
+  } catch (e) {
+    showStatus('Could not read the file', true);
+    return;
+  }
+
+  // NUL characters are a reliable sign of a binary format (PDF, DOCX, images)
+  // that would reach the model as garbage.
+  if (text.includes('\u0000')) {
+    showStatus('Only text-based files are supported (e.g. .txt, .md, .csv, .json)', true);
+    return;
+  }
+  if (!text.trim()) {
+    showStatus('The file is empty', true);
+    return;
+  }
+
+  const truncated = text.length > REFERENCE_FILE_MAX_CHARS;
+  await chrome.storage.local.set({
+    referenceFile: {
+      name: file.name,
+      size: file.size,
+      content: truncated ? text.slice(0, REFERENCE_FILE_MAX_CHARS) : text,
+      truncated,
+      updatedAt: Date.now()
+    }
+  });
+
+  await renderReferenceFileStatus();
+  showStatus(truncated ? `Attached ${file.name} (truncated)` : `Attached ${file.name}`);
+}
+
+async function removeReferenceFile() {
+  await chrome.storage.local.remove('referenceFile');
+  await renderReferenceFileStatus();
+  showStatus('Reference file removed.');
+}
+
 function resetModelSuggestions() {
   const datalist = document.getElementById('model-suggestions') as HTMLDataListElement;
   const hint = document.getElementById('model-hint') as HTMLElement;
@@ -653,6 +740,10 @@ function setupEvents() {
   jsonArea.addEventListener('input', handleAdvancedJsonChange);
   testProviderBtn.addEventListener('click', testProvider);
   loadModelsBtn.addEventListener('click', loadModels);
+  (document.getElementById('referenceFileInput') as HTMLInputElement)
+    .addEventListener('change', handleReferenceFileSelected);
+  (document.getElementById('referenceFileRemove') as HTMLButtonElement)
+    .addEventListener('click', removeReferenceFile);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

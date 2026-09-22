@@ -24,6 +24,18 @@ interface ExtensionSettings {
   promptTemplate: string;
   systemPrompt: string;
   geminiSettings: GeminiSettings;
+  referenceFileEnabled: boolean;
+}
+
+// Optional user-attached file whose text is sent alongside every query. The file
+// body lives in chrome.storage.local (sync storage is too small); only the on/off
+// toggle is a synced setting.
+interface ReferenceFile {
+  name: string;
+  size: number;
+  content: string;
+  truncated: boolean;
+  updatedAt: number;
 }
 
 // Gemini-only generation controls, merged into the request body for the gemini
@@ -214,7 +226,8 @@ const DEFAULT_SETTINGS: Required<ExtensionSettings> = {
   complexWordLimit: 15,
   promptTemplate: DEFAULT_PROMPT_TEMPLATE,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
-  geminiSettings: { ...DEFAULT_GEMINI_SETTINGS }
+  geminiSettings: { ...DEFAULT_GEMINI_SETTINGS },
+  referenceFileEnabled: true
 };
 
 let lastClickTime = 0;
@@ -249,7 +262,8 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     'complexWordLimit',
     'promptTemplate',
     'systemPrompt',
-    'geminiSettings'
+    'geminiSettings',
+    'referenceFileEnabled'
   ]);
 
   return {
@@ -277,8 +291,45 @@ async function loadSettings(): Promise<Required<ExtensionSettings>> {
     complexWordLimit: stored.complexWordLimit ?? DEFAULT_SETTINGS.complexWordLimit,
     promptTemplate: stored.promptTemplate ?? DEFAULT_SETTINGS.promptTemplate,
     systemPrompt: stored.systemPrompt ?? DEFAULT_SETTINGS.systemPrompt,
-    geminiSettings: { ...DEFAULT_GEMINI_SETTINGS, ...(stored.geminiSettings ?? {}) }
+    geminiSettings: { ...DEFAULT_GEMINI_SETTINGS, ...(stored.geminiSettings ?? {}) },
+    referenceFileEnabled: stored.referenceFileEnabled ?? DEFAULT_SETTINGS.referenceFileEnabled
   };
+}
+
+async function loadReferenceFile(settings: Required<ExtensionSettings>): Promise<ReferenceFile | null> {
+  if (!settings.referenceFileEnabled) return null;
+  const stored = await chrome.storage.local.get('referenceFile');
+  const file = stored.referenceFile as ReferenceFile | undefined;
+  return file && typeof file.content === 'string' && file.content.trim() ? file : null;
+}
+
+// Inserts the reference file into the prompt. If the template references
+// {{fileContent}} the user controls placement; otherwise the file is prepended
+// as a delimited block so existing templates keep working unchanged.
+function buildPromptText(
+  selection: string,
+  settings: Required<ExtensionSettings>,
+  referenceFile: ReferenceFile | null
+): string {
+  const template = settings.promptTemplate;
+  const usesPlaceholder = /\{\{fileContent\}\}/.test(template);
+  const promptText = replacePlaceholders(template, {
+    selection,
+    simpleWordLimit: String(settings.simpleWordLimit),
+    complexWordLimit: String(settings.complexWordLimit),
+    fileName: referenceFile?.name ?? '',
+    fileContent: referenceFile?.content ?? ''
+  });
+
+  if (!referenceFile || usesPlaceholder) {
+    return promptText;
+  }
+
+  return (
+    'Use the reference document below as the primary source when it is relevant to the query.\n\n' +
+    `<reference_document name="${referenceFile.name}">\n${referenceFile.content}\n</reference_document>\n\n` +
+    promptText
+  );
 }
 
 async function appendHistory(entry: Omit<HistoryEntry, 'id' | 'createdAt'>) {
@@ -511,14 +562,11 @@ function applyGeminiSettings(body: any, gs: GeminiSettings): void {
 async function callAIProvider(
   selection: string,
   settings: Required<ExtensionSettings>,
+  referenceFile: ReferenceFile | null = null,
   useFallbackKey = false
 ): Promise<string> {
   const truncated = selection.slice(0, MAX_SELECTION_LENGTH);
-  const promptText = replacePlaceholders(settings.promptTemplate, {
-    selection: truncated,
-    simpleWordLimit: String(settings.simpleWordLimit),
-    complexWordLimit: String(settings.complexWordLimit)
-  });
+  const promptText = buildPromptText(truncated, settings, referenceFile);
 
   const apiKey = useFallbackKey && settings.apiKey2 ? settings.apiKey2 : settings.apiKey;
   
@@ -578,7 +626,7 @@ async function callAIProvider(
   if (!response.ok) {
     if (response.status === 429 && !useFallbackKey && settings.apiKey2) {
       // Retry with fallback key
-      return callAIProvider(selection, settings, true);
+      return callAIProvider(selection, settings, referenceFile, true);
     }
     throw new Error(`API error (${response.status}): ${extractErrorMessage(responseText)}`);
   }
@@ -697,7 +745,8 @@ async function handleContextMenuClick(
       );
     }
 
-    const answer = await callAIProvider(selection, settings);
+    const referenceFile = await loadReferenceFile(settings);
+    const answer = await callAIProvider(selection, settings, referenceFile);
 
     await sendOverlayMessage(tab.id, answer, settings.bottomOffset, settings.ttlMs, settings);
 

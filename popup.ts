@@ -5,6 +5,7 @@ interface PopupSettings {
   copyToClipboard: boolean;
   showLoadingState: boolean;
   historyEnabled: boolean;
+  referenceFileEnabled: boolean;
 }
 
 interface HistoryEntry {
@@ -23,7 +24,8 @@ const POPUP_DEFAULT_SETTINGS: PopupSettings = {
   model: 'gemini-2.0-flash',
   copyToClipboard: false,
   showLoadingState: true,
-  historyEnabled: false
+  historyEnabled: false,
+  referenceFileEnabled: true
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -42,7 +44,8 @@ async function loadPopupSettings(): Promise<PopupSettings> {
     model: stored.model ?? POPUP_DEFAULT_SETTINGS.model,
     copyToClipboard: stored.copyToClipboard ?? POPUP_DEFAULT_SETTINGS.copyToClipboard,
     showLoadingState: stored.showLoadingState ?? POPUP_DEFAULT_SETTINGS.showLoadingState,
-    historyEnabled: stored.historyEnabled ?? POPUP_DEFAULT_SETTINGS.historyEnabled
+    historyEnabled: stored.historyEnabled ?? POPUP_DEFAULT_SETTINGS.historyEnabled,
+    referenceFileEnabled: stored.referenceFileEnabled ?? POPUP_DEFAULT_SETTINGS.referenceFileEnabled
   };
 }
 
@@ -86,16 +89,19 @@ async function initPopup() {
   const copyToClipboard = byId<HTMLInputElement>('copyToClipboard');
   const showLoadingState = byId<HTMLInputElement>('showLoadingState');
   const historyEnabled = byId<HTMLInputElement>('historyEnabled');
+  const referenceFileEnabled = byId<HTMLInputElement>('referenceFileEnabled');
 
   enabled.checked = settings.enabled;
   copyToClipboard.checked = settings.copyToClipboard;
   showLoadingState.checked = settings.showLoadingState;
   historyEnabled.checked = settings.historyEnabled;
+  referenceFileEnabled.checked = settings.referenceFileEnabled;
 
   enabled.addEventListener('change', () => updateSetting('enabled', enabled.checked));
   copyToClipboard.addEventListener('change', () => updateSetting('copyToClipboard', copyToClipboard.checked));
   showLoadingState.addEventListener('change', () => updateSetting('showLoadingState', showLoadingState.checked));
   historyEnabled.addEventListener('change', () => updateSetting('historyEnabled', historyEnabled.checked));
+  referenceFileEnabled.addEventListener('change', () => updateSetting('referenceFileEnabled', referenceFileEnabled.checked));
 
   byId<HTMLButtonElement>('open-options').addEventListener('click', () => {
     chrome.runtime.openOptionsPage();

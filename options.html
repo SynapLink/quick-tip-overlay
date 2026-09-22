@@ -76,8 +76,26 @@
         <div class="form-group">
           <label for="promptTemplate">Prompt Template</label>
           <textarea id="promptTemplate" name="promptTemplate" rows="4" placeholder="Must include {{selection}}"></textarea>
-          <p class="field-hint">Placeholders: <code>{{selection}}</code>, <code>{{simpleWordLimit}}</code>, <code>{{complexWordLimit}}</code></p>
+          <p class="field-hint">Placeholders: <code>{{selection}}</code>, <code>{{simpleWordLimit}}</code>, <code>{{complexWordLimit}}</code>, <code>{{fileName}}</code>, <code>{{fileContent}}</code></p>
         </div>
+      </div>
+
+      <div class="card">
+        <h2>Reference File</h2>
+        <p class="field-hint">Optional. Attach a text document (notes, docs, a glossary) and its contents are sent with every query so the AI can answer from it. The file stays in local extension storage and is only sent to your configured provider.</p>
+        <label class="checkbox-row" for="referenceFileEnabled">
+          <input type="checkbox" id="referenceFileEnabled" name="referenceFileEnabled" />
+          <span>Use attached file as context</span>
+        </label>
+        <div class="form-group">
+          <label for="referenceFileInput">File</label>
+          <div class="input-with-button">
+            <input type="file" id="referenceFileInput" accept=".txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.yaml,.yml,.log,.ini,.toml,.rst,.tex,text/*" />
+            <button type="button" id="referenceFileRemove" class="btn-secondary">Remove</button>
+          </div>
+          <p class="field-hint" id="referenceFileStatus">No file attached.</p>
+        </div>
+        <p class="field-hint">Placed before the prompt automatically, or wherever you put <code>{{fileContent}}</code> in the template. Large files increase cost and latency on every request.</p>
       </div>
 
       <div class="card" id="geminiSettingsCard">
