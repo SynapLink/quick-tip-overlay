@@ -7,7 +7,7 @@ A Chrome MV3 extension that sends selected text to a configured provider from th
 - Right-click selected text and choose **Ask**
 - Supports Gemini, OpenAI-compatible, Anthropic, xAI, and custom REST configurations
 - Editable system prompt and prompt template with `{{selection}}`, `{{simpleWordLimit}}`, and `{{complexWordLimit}}` placeholders
-- Optional **reference file**: attach a text document (`.txt`, `.md`, `.csv`, `.json`, ...) in settings and its contents are sent with every query as context. It is prepended automatically, or placed wherever `{{fileContent}}` / `{{fileName}}` appear in the template. Stored in `chrome.storage.local`, capped at 200k characters, and toggleable from the popup
+- Optional **reference file**: attach a PDF or text document (`.txt`, `.md`, `.csv`, `.json`, ...) in settings and it is sent with every query as context. Text is prepended automatically, or placed wherever `{{fileContent}}` / `{{fileName}}` appear in the template; PDFs (up to 5 MB) are sent as native documents to Gemini, Claude, and OpenAI (not supported for xAI or custom endpoints). Stored in `chrome.storage.local`, text capped at 200k characters, and toggleable from the popup
 - Gemini config exposes `system_instruction` and `generationConfig` (temperature, `maxOutputTokens`, `topP`); the key is sent in the `x-goog-api-key` header
 - Gemini model settings panel: temperature, Top P, output length, stop sequences, thinking level, media resolution, safety threshold, grounding (Google Search, URL context, Maps), code execution, function calling, and structured JSON output
 - Custom REST endpoints to any host; host access is requested on save

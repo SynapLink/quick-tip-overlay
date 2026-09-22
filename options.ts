@@ -31,6 +31,8 @@ interface OptionsSettings {
 // Caps keep chrome.storage.local well under quota and requests at a sane size.
 const REFERENCE_FILE_MAX_BYTES = 5 * 1024 * 1024;
 const REFERENCE_FILE_MAX_CHARS = 200000;
+// Providers that accept inline PDF documents (mirrors PDF_PROVIDERS in background.ts).
+const OPTIONS_PDF_PROVIDERS = ['gemini', 'claude', 'openai'];
 
 const OPTIONS_DEFAULT_SYSTEM_PROMPT =
   'You are a concise assistant. Answer questions about the selected text directly, without preamble.';
@@ -433,6 +435,7 @@ function handleProviderChange() {
 
   resetModelSuggestions();
   updateUIState();
+  renderReferenceFileStatus();
 }
 
 function handleAdvancedJsonChange() {
@@ -652,10 +655,64 @@ async function renderReferenceFileStatus() {
     return;
   }
 
+  removeBtn.disabled = false;
+
+  if (file.kind === 'pdf') {
+    const provider = (document.getElementById('provider') as HTMLSelectElement).value;
+    status.textContent = `Attached: ${file.name} (PDF, ${formatBytes(file.size)}), sent as a document.` +
+      (OPTIONS_PDF_PROVIDERS.includes(provider)
+        ? ''
+        : ' This provider does not accept PDFs; switch to Gemini, Claude, or OpenAI, or attach a text file.');
+    return;
+  }
+
   const chars = file.content.length.toLocaleString();
   status.textContent = `Attached: ${file.name} (${formatBytes(file.size)}, ${chars} characters)` +
     (file.truncated ? ` - truncated to the first ${REFERENCE_FILE_MAX_CHARS.toLocaleString()} characters.` : '.');
-  removeBtn.disabled = false;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  // Chunked so String.fromCharCode does not exceed the argument limit.
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function isPdfBytes(buffer: ArrayBuffer): boolean {
+  const header = new Uint8Array(buffer, 0, Math.min(5, buffer.byteLength));
+  return String.fromCharCode(...header) === '%PDF-';
+}
+
+async function attachPdfFile(file: File) {
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await file.arrayBuffer();
+  } catch (e) {
+    showStatus('Could not read the file', true);
+    return;
+  }
+
+  if (!isPdfBytes(buffer)) {
+    showStatus('This file does not look like a valid PDF', true);
+    return;
+  }
+
+  await chrome.storage.local.set({
+    referenceFile: {
+      name: file.name,
+      size: file.size,
+      kind: 'pdf',
+      content: arrayBufferToBase64(buffer),
+      truncated: false,
+      updatedAt: Date.now()
+    }
+  });
+
+  await renderReferenceFileStatus();
+  showStatus(`Attached ${file.name}`);
 }
 
 async function handleReferenceFileSelected(event: Event) {
@@ -666,6 +723,11 @@ async function handleReferenceFileSelected(event: Event) {
 
   if (file.size > REFERENCE_FILE_MAX_BYTES) {
     showStatus(`File is too large (max ${formatBytes(REFERENCE_FILE_MAX_BYTES)})`, true);
+    return;
+  }
+
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+    await attachPdfFile(file);
     return;
   }
 
@@ -680,7 +742,7 @@ async function handleReferenceFileSelected(event: Event) {
   // NUL characters are a reliable sign of a binary format (PDF, DOCX, images)
   // that would reach the model as garbage.
   if (text.includes('\u0000')) {
-    showStatus('Only text-based files are supported (e.g. .txt, .md, .csv, .json)', true);
+    showStatus('Only PDF and text-based files are supported (e.g. .pdf, .txt, .md, .csv, .json)', true);
     return;
   }
   if (!text.trim()) {

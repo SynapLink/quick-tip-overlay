@@ -33,10 +33,17 @@ interface ExtensionSettings {
 interface ReferenceFile {
   name: string;
   size: number;
+  // 'pdf' files hold base64 in content and are sent as a native document part;
+  // entries saved before PDF support have no kind and are text.
+  kind?: 'text' | 'pdf';
   content: string;
   truncated: boolean;
   updatedAt: number;
 }
+
+// Providers whose APIs accept an inline PDF document. xAI's chat endpoint and
+// arbitrary custom endpoints do not.
+const PDF_PROVIDERS = ['gemini', 'claude', 'openai'];
 
 // Gemini-only generation controls, merged into the request body for the gemini
 // provider. Anything left at its default ('default' / empty / false) is omitted so
@@ -235,6 +242,7 @@ const RATE_LIMIT_MS = 300;
 const MAX_SELECTION_LENGTH = 2000;
 const MAX_HISTORY_ITEMS = 25;
 const REQUEST_TIMEOUT_MS = 20000;
+const REFERENCE_FILE_TIMEOUT_MS = 60000;
 
 async function loadSettings(): Promise<Required<ExtensionSettings>> {
   const stored = await chrome.storage.sync.get([
@@ -303,9 +311,15 @@ async function loadReferenceFile(settings: Required<ExtensionSettings>): Promise
   return file && typeof file.content === 'string' && file.content.trim() ? file : null;
 }
 
+function isPdfReference(file: ReferenceFile | null): boolean {
+  return file?.kind === 'pdf';
+}
+
 // Inserts the reference file into the prompt. If the template references
 // {{fileContent}} the user controls placement; otherwise the file is prepended
-// as a delimited block so existing templates keep working unchanged.
+// as a delimited block so existing templates keep working unchanged. PDFs travel
+// as a separate document part (see attachPdfToBody), so the prompt only points
+// at them.
 function buildPromptText(
   selection: string,
   settings: Required<ExtensionSettings>,
@@ -313,16 +327,24 @@ function buildPromptText(
 ): string {
   const template = settings.promptTemplate;
   const usesPlaceholder = /\{\{fileContent\}\}/.test(template);
+  const isPdf = isPdfReference(referenceFile);
   const promptText = replacePlaceholders(template, {
     selection,
     simpleWordLimit: String(settings.simpleWordLimit),
     complexWordLimit: String(settings.complexWordLimit),
     fileName: referenceFile?.name ?? '',
-    fileContent: referenceFile?.content ?? ''
+    fileContent: isPdf ? `[attached PDF: ${referenceFile?.name}]` : referenceFile?.content ?? ''
   });
 
   if (!referenceFile || usesPlaceholder) {
     return promptText;
+  }
+
+  if (isPdf) {
+    return (
+      `Use the attached PDF document "${referenceFile.name}" as the primary source when it is relevant to the query.\n\n` +
+      promptText
+    );
   }
 
   return (
@@ -559,6 +581,53 @@ function applyGeminiSettings(body: any, gs: GeminiSettings): void {
   if (tools.length) body.tools = tools;
 }
 
+// The last user message's content, in whatever shape the provider uses.
+function findLastUserMessage(messages: unknown): any | null {
+  if (!Array.isArray(messages)) return null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') return messages[i];
+  }
+  return null;
+}
+
+function toContentParts(content: unknown): any[] {
+  if (Array.isArray(content)) return content;
+  return typeof content === 'string' ? [{ type: 'text', text: content }] : [];
+}
+
+// Adds the PDF as a native document part next to the prompt, using each
+// provider's inline-file format. Runs on the interpolated body so it also works
+// with edited advanced configs, as long as they keep the standard message shape.
+function attachPdfToBody(provider: string, body: any, file: ReferenceFile): void {
+  if (!PDF_PROVIDERS.includes(provider)) {
+    throw new Error('PDF reference files work with Gemini, Claude, and OpenAI. Attach a text file for this provider.');
+  }
+  if (!body || typeof body !== 'object') {
+    throw new Error('Cannot attach PDF: request body is missing');
+  }
+
+  if (provider === 'gemini') {
+    const contents = Array.isArray(body.contents) ? body.contents : null;
+    const target = contents?.[contents.length - 1];
+    if (!target || !Array.isArray(target.parts)) {
+      throw new Error('Cannot attach PDF: expected body.contents[].parts in the Gemini config');
+    }
+    target.parts.unshift({ inline_data: { mime_type: 'application/pdf', data: file.content } });
+    return;
+  }
+
+  const message = findLastUserMessage(body.messages);
+  if (!message) {
+    throw new Error('Cannot attach PDF: no user message found in the provider config');
+  }
+
+  const documentPart = provider === 'claude'
+    ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.content } }
+    : { type: 'file', file: { filename: file.name, file_data: `data:application/pdf;base64,${file.content}` } };
+
+  message.content = [documentPart, ...toContentParts(message.content)];
+}
+
 async function callAIProvider(
   selection: string,
   settings: Required<ExtensionSettings>,
@@ -596,13 +665,19 @@ async function callAIProvider(
     applyGeminiSettings(configObj.body, settings.geminiSettings);
   }
 
+  if (referenceFile && isPdfReference(referenceFile)) {
+    attachPdfToBody(settings.provider, configObj.body, referenceFile);
+  }
+
   const { url, method, headers, body, responsePath } = configObj;
 
   if (!url) throw new Error('API URL is missing in config');
   if (!responsePath) throw new Error('responsePath is missing in config');
 
+  // Documents take noticeably longer to process, so allow extra time.
+  const timeoutMs = referenceFile ? REFERENCE_FILE_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
   try {
@@ -614,7 +689,7 @@ async function callAIProvider(
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') {
-      throw new Error(`Request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+      throw new Error(`Request timed out after ${timeoutMs / 1000}s`);
     }
     throw e;
   } finally {
