@@ -14,10 +14,21 @@ interface OverlayMessage {
   borderColor?: string;
 }
 
+// After the extension is reloaded or updated, copies of this script already in open
+// tabs stay behind but lose their connection (chrome.runtime.id becomes undefined).
+function quickTipExtensionAlive(): boolean {
+  try {
+    return Boolean(chrome.runtime?.id);
+  } catch (e) {
+    return false;
+  }
+}
+
 // Injected into every frame so the Quick Ask shortcut works in editors and forms
-// that live in iframes. Only the top frame renders the overlay.
-if (!(window as any).__quickTipOverlayLoaded) {
-  (window as any).__quickTipOverlayLoaded = true;
+// that live in iframes. Only the top frame renders the overlay. The guard checks
+// for a *live* earlier copy, so a fresh injection replaces an orphaned one.
+if (!(window as any).__quickTipOverlayAlive?.()) {
+  (window as any).__quickTipOverlayAlive = quickTipExtensionAlive;
   const isTopFrame = window.top === window;
 
   let overlayContainer: HTMLElement | null = null;
@@ -266,7 +277,8 @@ if (!(window as any).__quickTipOverlayLoaded) {
   }
 
   window.addEventListener('keydown', (event) => {
-    if (!quickAskEnabled || event.repeat) return;
+    // An orphaned copy must not swallow the key, or the live copy never sees it.
+    if (!quickAskEnabled || event.repeat || !quickTipExtensionAlive()) return;
 
     const shortcut = quickAskShortcut;
     if (
