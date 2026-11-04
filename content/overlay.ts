@@ -14,8 +14,11 @@ interface OverlayMessage {
   borderColor?: string;
 }
 
-if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
+// Injected into every frame so the Quick Ask shortcut works in editors and forms
+// that live in iframes. Only the top frame renders the overlay.
+if (!(window as any).__quickTipOverlayLoaded) {
   (window as any).__quickTipOverlayLoaded = true;
+  const isTopFrame = window.top === window;
 
   let overlayContainer: HTMLElement | null = null;
   let hideTimer: number | null = null;
@@ -231,23 +234,33 @@ if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
     return tag === 'input' || tag === 'textarea' || tag === 'select' || element.isContentEditable;
   }
 
-  // While a form field is focused, only its own selection counts: read it from the
-  // field's range, never from window.getSelection() (which reports masked text for
-  // password inputs). Password fields are never read.
+  // document.activeElement stops at a shadow host; walk into open shadow roots to
+  // reach the field that actually has focus.
+  function getDeepActiveElement(): Element | null {
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) {
+      active = active.shadowRoot.activeElement;
+    }
+    return active;
+  }
+
+  // Text selected inside a focused input/textarea is read from the field's own
+  // range. Inputs without one (email, number) fall back to the page selection,
+  // which Chrome fills from the focused field. Password fields are never read:
+  // the page selection would only report masked characters for them anyway.
   function getSelectedText(): string {
-    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    const active = getDeepActiveElement() as HTMLInputElement | HTMLTextAreaElement | null;
     const tag = active?.tagName?.toLowerCase();
     if (active && (tag === 'textarea' || tag === 'input')) {
       if (tag === 'input' && (active as HTMLInputElement).type === 'password') return '';
       try {
         const { selectionStart, selectionEnd, value } = active;
-        if (selectionStart !== null && selectionEnd !== null && selectionEnd > selectionStart) {
-          return value.slice(selectionStart, selectionEnd).trim();
+        if (selectionStart !== null && selectionEnd !== null) {
+          return selectionEnd > selectionStart ? value.slice(selectionStart, selectionEnd).trim() : '';
         }
       } catch (e) {
-        // Input types such as email/number do not expose a selection range.
+        // No selection range for this input type; use the page selection below.
       }
-      return '';
     }
     return window.getSelection()?.toString().trim() || '';
   }
@@ -267,7 +280,9 @@ if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
     }
 
     const usesModifier = shortcut.ctrl || shortcut.alt || shortcut.meta;
-    if (!usesModifier && (isEditableTarget(event.target) || isEditableTarget(document.activeElement))) return;
+    if (!usesModifier && (isEditableTarget(event.composedPath()[0] ?? null) || isEditableTarget(getDeepActiveElement()))) {
+      return;
+    }
 
     const selection = getSelectedText();
     if (!selection) {
@@ -296,7 +311,7 @@ if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
     }
   }, true);
 
-  chrome.runtime.onMessage.addListener(
+  if (isTopFrame) chrome.runtime.onMessage.addListener(
     (message: OverlayMessage, _sender, sendResponse) => {
       if (message && message.type === 'show-overlay') {
         (async () => {
