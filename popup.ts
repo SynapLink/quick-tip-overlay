@@ -6,7 +6,7 @@ interface PopupSettings {
   showLoadingState: boolean;
   historyEnabled: boolean;
   referenceFileEnabled: boolean;
-  doubleTapAsk: boolean;
+  quickAskEnabled: boolean;
 }
 
 interface HistoryEntry {
@@ -27,8 +27,17 @@ const POPUP_DEFAULT_SETTINGS: PopupSettings = {
   showLoadingState: true,
   historyEnabled: false,
   referenceFileEnabled: true,
-  doubleTapAsk: false
+  quickAskEnabled: true
 };
+
+// Display form of a stored shortcut such as "Alt+KeyA" (see options.ts formatShortcut).
+function popupFormatShortcut(shortcut: string): string {
+  const isMac = /Mac/i.test(navigator.platform);
+  return shortcut
+    .split('+')
+    .map((part) => part === 'Meta' ? (isMac ? 'Cmd' : 'Win') : part.replace(/^(Key|Digit)/, ''))
+    .join('+');
+}
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -48,7 +57,7 @@ async function loadPopupSettings(): Promise<PopupSettings> {
     showLoadingState: stored.showLoadingState ?? POPUP_DEFAULT_SETTINGS.showLoadingState,
     historyEnabled: stored.historyEnabled ?? POPUP_DEFAULT_SETTINGS.historyEnabled,
     referenceFileEnabled: stored.referenceFileEnabled ?? POPUP_DEFAULT_SETTINGS.referenceFileEnabled,
-    doubleTapAsk: stored.doubleTapAsk ?? POPUP_DEFAULT_SETTINGS.doubleTapAsk
+    quickAskEnabled: stored.quickAskEnabled ?? POPUP_DEFAULT_SETTINGS.quickAskEnabled
   };
 }
 
@@ -93,21 +102,23 @@ async function initPopup() {
   const showLoadingState = byId<HTMLInputElement>('showLoadingState');
   const historyEnabled = byId<HTMLInputElement>('historyEnabled');
   const referenceFileEnabled = byId<HTMLInputElement>('referenceFileEnabled');
-  const doubleTapAsk = byId<HTMLInputElement>('doubleTapAsk');
+  const quickAskEnabled = byId<HTMLInputElement>('quickAskEnabled');
 
   enabled.checked = settings.enabled;
   copyToClipboard.checked = settings.copyToClipboard;
   showLoadingState.checked = settings.showLoadingState;
   historyEnabled.checked = settings.historyEnabled;
   referenceFileEnabled.checked = settings.referenceFileEnabled;
-  doubleTapAsk.checked = settings.doubleTapAsk;
+  quickAskEnabled.checked = settings.quickAskEnabled;
+  const { quickAskShortcut } = await chrome.storage.sync.get('quickAskShortcut');
+  byId('quick-ask-shortcut-label').textContent = popupFormatShortcut(quickAskShortcut || 'Alt+KeyA');
 
   enabled.addEventListener('change', () => updateSetting('enabled', enabled.checked));
   copyToClipboard.addEventListener('change', () => updateSetting('copyToClipboard', copyToClipboard.checked));
   showLoadingState.addEventListener('change', () => updateSetting('showLoadingState', showLoadingState.checked));
   historyEnabled.addEventListener('change', () => updateSetting('historyEnabled', historyEnabled.checked));
   referenceFileEnabled.addEventListener('change', () => updateSetting('referenceFileEnabled', referenceFileEnabled.checked));
-  doubleTapAsk.addEventListener('change', () => updateSetting('doubleTapAsk', doubleTapAsk.checked));
+  quickAskEnabled.addEventListener('change', () => updateSetting('quickAskEnabled', quickAskEnabled.checked));
 
   byId<HTMLButtonElement>('open-options').addEventListener('click', () => {
     chrome.runtime.openOptionsPage();

@@ -98,6 +98,23 @@
         <p class="field-hint">Placed before the prompt automatically, or wherever you put <code>{{fileContent}}</code> in the template. PDFs are sent as native documents and work with Gemini, Claude, and OpenAI only. Large files increase cost and latency on every request.</p>
       </div>
 
+      <div class="card">
+        <h2>Quick Ask Shortcut</h2>
+        <p class="field-hint">Select text on a page and press the shortcut to ask without opening the right-click menu.</p>
+        <label class="checkbox-row" for="quickAskEnabled">
+          <input type="checkbox" id="quickAskEnabled" name="quickAskEnabled" />
+          <span>Enable keyboard shortcut</span>
+        </label>
+        <div class="form-group">
+          <label for="quickAskShortcut">Shortcut</label>
+          <div class="input-with-button">
+            <input type="text" id="quickAskShortcut" readonly placeholder="Click, then press keys" autocomplete="off" />
+            <button type="button" id="quickAskShortcutReset" class="btn-secondary">Reset to Alt+A</button>
+          </div>
+          <p class="field-hint" id="quickAskShortcutHint">Click the field and press a key combination. Shortcuts without Ctrl, Alt, or Cmd must be pressed twice quickly.</p>
+        </div>
+      </div>
+
       <div class="card" id="geminiSettingsCard">
         <h2>Gemini Model Settings</h2>
         <p class="field-hint">Applied to the Gemini provider and merged into the request body.</p>

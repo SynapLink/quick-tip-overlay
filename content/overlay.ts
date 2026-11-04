@@ -172,20 +172,55 @@ if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
     }, message.ttlMs);
   }
 
-  // Double-tap shortcut: with text selected, pressing the key twice quickly asks
-  // about the selection, like the context menu's Ask. Opt-in via the popup.
-  const QUICK_ASK_KEY = 'a';
+  // Quick Ask shortcut: with text selected, pressing the configured shortcut asks
+  // about the selection, like the context menu's Ask. Stored as modifiers plus a
+  // physical key code (e.g. "Alt+KeyA") so it is layout-independent and still
+  // matches on macOS, where Option+A types "å". A shortcut without Ctrl, Alt or
+  // Meta would collide with typing, so it must be double-tapped instead.
+  interface QuickAskShortcut {
+    ctrl: boolean;
+    alt: boolean;
+    shift: boolean;
+    meta: boolean;
+    code: string;
+  }
+
+  const DEFAULT_QUICK_ASK_SHORTCUT = 'Alt+KeyA';
   const DOUBLE_TAP_MS = 400;
-  let quickAskEnabled = false;
+  let quickAskEnabled = true;
+  let quickAskShortcut = parseShortcut(DEFAULT_QUICK_ASK_SHORTCUT) as QuickAskShortcut;
   let lastQuickAskTap = 0;
 
-  chrome.storage.sync.get('doubleTapAsk').then((stored) => {
-    quickAskEnabled = Boolean(stored.doubleTapAsk);
+  function parseShortcut(value: unknown): QuickAskShortcut | null {
+    if (typeof value !== 'string' || !value) return null;
+    const parts = value.split('+');
+    const code = parts.pop();
+    if (!code) return null;
+    return {
+      ctrl: parts.includes('Ctrl'),
+      alt: parts.includes('Alt'),
+      shift: parts.includes('Shift'),
+      meta: parts.includes('Meta'),
+      code
+    };
+  }
+
+  function applyQuickAskSettings(enabled: unknown, shortcut: unknown) {
+    if (enabled !== undefined) quickAskEnabled = enabled !== false;
+    if (shortcut !== undefined) {
+      quickAskShortcut = parseShortcut(shortcut) ?? parseShortcut(DEFAULT_QUICK_ASK_SHORTCUT) as QuickAskShortcut;
+    }
+  }
+
+  chrome.storage.sync.get(['quickAskEnabled', 'quickAskShortcut']).then((stored) => {
+    applyQuickAskSettings(stored.quickAskEnabled ?? true, stored.quickAskShortcut ?? DEFAULT_QUICK_ASK_SHORTCUT);
   }).catch(() => {});
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'sync' && changes.doubleTapAsk) {
-      quickAskEnabled = Boolean(changes.doubleTapAsk.newValue);
+    if (area !== 'sync') return;
+    if (changes.quickAskEnabled) applyQuickAskSettings(changes.quickAskEnabled.newValue ?? true, undefined);
+    if (changes.quickAskShortcut) {
+      applyQuickAskSettings(undefined, changes.quickAskShortcut.newValue ?? DEFAULT_QUICK_ASK_SHORTCUT);
     }
   });
 
@@ -196,29 +231,64 @@ if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
     return tag === 'input' || tag === 'textarea' || tag === 'select' || element.isContentEditable;
   }
 
-  window.addEventListener('keydown', (event) => {
-    if (!quickAskEnabled || event.repeat || event.key.toLowerCase() !== QUICK_ASK_KEY) return;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+  // While a form field is focused, only its own selection counts: read it from the
+  // field's range, never from window.getSelection() (which reports masked text for
+  // password inputs). Password fields are never read.
+  function getSelectedText(): string {
+    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    const tag = active?.tagName?.toLowerCase();
+    if (active && (tag === 'textarea' || tag === 'input')) {
+      if (tag === 'input' && (active as HTMLInputElement).type === 'password') return '';
+      try {
+        const { selectionStart, selectionEnd, value } = active;
+        if (selectionStart !== null && selectionEnd !== null && selectionEnd > selectionStart) {
+          return value.slice(selectionStart, selectionEnd).trim();
+        }
+      } catch (e) {
+        // Input types such as email/number do not expose a selection range.
+      }
+      return '';
+    }
+    return window.getSelection()?.toString().trim() || '';
+  }
 
-    const selection = window.getSelection()?.toString().trim() || '';
+  window.addEventListener('keydown', (event) => {
+    if (!quickAskEnabled || event.repeat) return;
+
+    const shortcut = quickAskShortcut;
+    if (
+      event.code !== shortcut.code ||
+      event.ctrlKey !== shortcut.ctrl ||
+      event.altKey !== shortcut.alt ||
+      event.shiftKey !== shortcut.shift ||
+      event.metaKey !== shortcut.meta
+    ) {
+      return;
+    }
+
+    const usesModifier = shortcut.ctrl || shortcut.alt || shortcut.meta;
+    if (!usesModifier && (isEditableTarget(event.target) || isEditableTarget(document.activeElement))) return;
+
+    const selection = getSelectedText();
     if (!selection) {
       lastQuickAskTap = 0;
       return;
     }
 
-    // While text is selected, keep the key away from page shortcuts (e.g. Gmail's
-    // "a" = reply all) so the first tap of a double-tap does not trigger them.
+    // The shortcut is ours while text is selected: keep it away from page
+    // shortcuts (e.g. Gmail's "a" = reply all), including a double-tap's first press.
     event.preventDefault();
     event.stopImmediatePropagation();
 
-    const now = Date.now();
-    if (now - lastQuickAskTap > DOUBLE_TAP_MS) {
-      lastQuickAskTap = now;
-      return;
+    if (!usesModifier) {
+      const now = Date.now();
+      if (now - lastQuickAskTap > DOUBLE_TAP_MS) {
+        lastQuickAskTap = now;
+        return;
+      }
+      lastQuickAskTap = 0;
     }
 
-    lastQuickAskTap = 0;
     try {
       chrome.runtime.sendMessage({ type: 'ask-selection', selection }).catch(() => {});
     } catch (e) {

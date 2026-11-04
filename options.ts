@@ -25,8 +25,14 @@ interface OptionsSettings {
   systemPrompt: string;
   geminiSettings: GeminiSettings;
   referenceFileEnabled: boolean;
+  quickAskEnabled: boolean;
+  quickAskShortcut: string;
   theme?: string;
 }
+
+// Stored as modifiers plus KeyboardEvent.code, matched by content/overlay.ts.
+const DEFAULT_QUICK_ASK_SHORTCUT = 'Alt+KeyA';
+const MODIFIER_CODES = /^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/;
 
 // Caps keep chrome.storage.local well under quota and requests at a sane size.
 const REFERENCE_FILE_MAX_BYTES = 5 * 1024 * 1024;
@@ -181,6 +187,8 @@ const OPTIONS_DEFAULT_SETTINGS: OptionsSettings = {
   systemPrompt: OPTIONS_DEFAULT_SYSTEM_PROMPT,
   geminiSettings: { ...OPTIONS_DEFAULT_GEMINI_SETTINGS },
   referenceFileEnabled: true,
+  quickAskEnabled: true,
+  quickAskShortcut: DEFAULT_QUICK_ASK_SHORTCUT,
   theme: 'dark'
 };
 
@@ -359,6 +367,8 @@ async function loadOptionsSettings() {
     'systemPrompt',
     'geminiSettings',
     'referenceFileEnabled',
+    'quickAskEnabled',
+    'quickAskShortcut',
     'theme'
   ]);
 
@@ -389,6 +399,8 @@ async function loadOptionsSettings() {
     systemPrompt: stored.systemPrompt ?? OPTIONS_DEFAULT_SETTINGS.systemPrompt,
     geminiSettings: { ...OPTIONS_DEFAULT_GEMINI_SETTINGS, ...(stored.geminiSettings || {}) },
     referenceFileEnabled: stored.referenceFileEnabled ?? OPTIONS_DEFAULT_SETTINGS.referenceFileEnabled,
+    quickAskEnabled: stored.quickAskEnabled ?? OPTIONS_DEFAULT_SETTINGS.quickAskEnabled,
+    quickAskShortcut: stored.quickAskShortcut || OPTIONS_DEFAULT_SETTINGS.quickAskShortcut,
     theme: stored.theme || OPTIONS_DEFAULT_SETTINGS.theme
   };
 
@@ -416,6 +428,8 @@ async function loadOptionsSettings() {
   (document.getElementById('promptTemplate') as HTMLTextAreaElement).value = currentSettings.promptTemplate;
   populateGeminiSettings(currentSettings.geminiSettings);
   (document.getElementById('referenceFileEnabled') as HTMLInputElement).checked = currentSettings.referenceFileEnabled;
+  (document.getElementById('quickAskEnabled') as HTMLInputElement).checked = currentSettings.quickAskEnabled;
+  setRecordedShortcut(currentSettings.quickAskShortcut);
   await renderReferenceFileStatus();
   (document.getElementById('advancedModeToggle') as HTMLInputElement).checked = currentSettings.advancedMode;
   document.documentElement.setAttribute('data-theme', currentSettings.theme || 'dark');
@@ -504,6 +518,8 @@ async function saveSettings(): Promise<boolean> {
     || OPTIONS_DEFAULT_SETTINGS.promptTemplate;
   const geminiSettings = readGeminiSettings();
   const referenceFileEnabled = (document.getElementById('referenceFileEnabled') as HTMLInputElement).checked;
+  const quickAskEnabled = (document.getElementById('quickAskEnabled') as HTMLInputElement).checked;
+  const quickAskShortcut = recordedShortcut;
   const advancedMode = (document.getElementById('advancedModeToggle') as HTMLInputElement).checked;
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
 
@@ -566,6 +582,8 @@ async function saveSettings(): Promise<boolean> {
     systemPrompt,
     geminiSettings,
     referenceFileEnabled,
+    quickAskEnabled,
+    quickAskShortcut,
     theme
   };
 
@@ -771,6 +789,64 @@ async function removeReferenceFile() {
   showStatus('Reference file removed.');
 }
 
+let recordedShortcut = DEFAULT_QUICK_ASK_SHORTCUT;
+
+// Display form of a stored shortcut: "Alt+KeyA" -> "Alt+A".
+function formatShortcut(shortcut: string): string {
+  const isMac = /Mac/i.test(navigator.platform);
+  return shortcut
+    .split('+')
+    .map((part) => part === 'Meta' ? (isMac ? 'Cmd' : 'Win') : part.replace(/^(Key|Digit)/, ''))
+    .join('+');
+}
+
+function shortcutFromEvent(event: KeyboardEvent): string {
+  const parts: string[] = [];
+  if (event.ctrlKey) parts.push('Ctrl');
+  if (event.altKey) parts.push('Alt');
+  if (event.shiftKey) parts.push('Shift');
+  if (event.metaKey) parts.push('Meta');
+  parts.push(event.code);
+  return parts.join('+');
+}
+
+function shortcutUsesModifier(shortcut: string): boolean {
+  return /(^|\+)(Ctrl|Alt|Meta)\+/.test(shortcut);
+}
+
+function setRecordedShortcut(shortcut: string) {
+  recordedShortcut = shortcut;
+  (document.getElementById('quickAskShortcut') as HTMLInputElement).value = formatShortcut(shortcut);
+}
+
+function handleShortcutKeydown(event: KeyboardEvent) {
+  // Let Tab move focus so the field is not a keyboard trap.
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  const input = event.target as HTMLInputElement;
+  const hint = document.getElementById('quickAskShortcutHint') as HTMLElement;
+
+  if (event.key === 'Escape') {
+    input.blur();
+    return;
+  }
+
+  // Wait for a non-modifier key; show the modifiers held so far.
+  if (!event.code || MODIFIER_CODES.test(event.code)) {
+    const held = shortcutFromEvent(event).split('+').slice(0, -1);
+    input.value = held.length ? `${formatShortcut(held.join('+'))}+...` : '';
+    return;
+  }
+
+  setRecordedShortcut(shortcutFromEvent(event));
+  hint.textContent = shortcutUsesModifier(recordedShortcut)
+    ? 'Click Save Configuration to apply.'
+    : 'No Ctrl, Alt, or Cmd: this shortcut must be pressed twice quickly. Click Save Configuration to apply.';
+  input.blur();
+}
+
 function resetModelSuggestions() {
   const datalist = document.getElementById('model-suggestions') as HTMLDataListElement;
   const hint = document.getElementById('model-hint') as HTMLElement;
@@ -806,6 +882,16 @@ function setupEvents() {
     .addEventListener('change', handleReferenceFileSelected);
   (document.getElementById('referenceFileRemove') as HTMLButtonElement)
     .addEventListener('click', removeReferenceFile);
+
+  const shortcutInput = document.getElementById('quickAskShortcut') as HTMLInputElement;
+  shortcutInput.addEventListener('keydown', handleShortcutKeydown);
+  shortcutInput.addEventListener('focus', () => { shortcutInput.value = ''; });
+  shortcutInput.addEventListener('blur', () => setRecordedShortcut(recordedShortcut));
+  (document.getElementById('quickAskShortcutReset') as HTMLButtonElement).addEventListener('click', () => {
+    setRecordedShortcut(DEFAULT_QUICK_ASK_SHORTCUT);
+    (document.getElementById('quickAskShortcutHint') as HTMLElement).textContent =
+      'Reset to Alt+A. Click Save Configuration to apply.';
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

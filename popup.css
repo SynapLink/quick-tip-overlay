@@ -100,6 +100,14 @@ strong {
   font-size: 13px;
 }
 
+.toggles kbd {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
 .history-section {
   border-top: 1px solid var(--border);
   padding-top: 12px;
