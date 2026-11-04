@@ -6,6 +6,7 @@ interface PopupSettings {
   showLoadingState: boolean;
   historyEnabled: boolean;
   referenceFileEnabled: boolean;
+  doubleTapAsk: boolean;
 }
 
 interface HistoryEntry {
@@ -25,7 +26,8 @@ const POPUP_DEFAULT_SETTINGS: PopupSettings = {
   copyToClipboard: false,
   showLoadingState: true,
   historyEnabled: false,
-  referenceFileEnabled: true
+  referenceFileEnabled: true,
+  doubleTapAsk: false
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -45,7 +47,8 @@ async function loadPopupSettings(): Promise<PopupSettings> {
     copyToClipboard: stored.copyToClipboard ?? POPUP_DEFAULT_SETTINGS.copyToClipboard,
     showLoadingState: stored.showLoadingState ?? POPUP_DEFAULT_SETTINGS.showLoadingState,
     historyEnabled: stored.historyEnabled ?? POPUP_DEFAULT_SETTINGS.historyEnabled,
-    referenceFileEnabled: stored.referenceFileEnabled ?? POPUP_DEFAULT_SETTINGS.referenceFileEnabled
+    referenceFileEnabled: stored.referenceFileEnabled ?? POPUP_DEFAULT_SETTINGS.referenceFileEnabled,
+    doubleTapAsk: stored.doubleTapAsk ?? POPUP_DEFAULT_SETTINGS.doubleTapAsk
   };
 }
 
@@ -90,18 +93,21 @@ async function initPopup() {
   const showLoadingState = byId<HTMLInputElement>('showLoadingState');
   const historyEnabled = byId<HTMLInputElement>('historyEnabled');
   const referenceFileEnabled = byId<HTMLInputElement>('referenceFileEnabled');
+  const doubleTapAsk = byId<HTMLInputElement>('doubleTapAsk');
 
   enabled.checked = settings.enabled;
   copyToClipboard.checked = settings.copyToClipboard;
   showLoadingState.checked = settings.showLoadingState;
   historyEnabled.checked = settings.historyEnabled;
   referenceFileEnabled.checked = settings.referenceFileEnabled;
+  doubleTapAsk.checked = settings.doubleTapAsk;
 
   enabled.addEventListener('change', () => updateSetting('enabled', enabled.checked));
   copyToClipboard.addEventListener('change', () => updateSetting('copyToClipboard', copyToClipboard.checked));
   showLoadingState.addEventListener('change', () => updateSetting('showLoadingState', showLoadingState.checked));
   historyEnabled.addEventListener('change', () => updateSetting('historyEnabled', historyEnabled.checked));
   referenceFileEnabled.addEventListener('change', () => updateSetting('referenceFileEnabled', referenceFileEnabled.checked));
+  doubleTapAsk.addEventListener('change', () => updateSetting('doubleTapAsk', doubleTapAsk.checked));
 
   byId<HTMLButtonElement>('open-options').addEventListener('click', () => {
     chrome.runtime.openOptionsPage();

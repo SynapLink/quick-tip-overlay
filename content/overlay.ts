@@ -172,6 +172,60 @@ if (window.top === window && !(window as any).__quickTipOverlayLoaded) {
     }, message.ttlMs);
   }
 
+  // Double-tap shortcut: with text selected, pressing the key twice quickly asks
+  // about the selection, like the context menu's Ask. Opt-in via the popup.
+  const QUICK_ASK_KEY = 'a';
+  const DOUBLE_TAP_MS = 400;
+  let quickAskEnabled = false;
+  let lastQuickAskTap = 0;
+
+  chrome.storage.sync.get('doubleTapAsk').then((stored) => {
+    quickAskEnabled = Boolean(stored.doubleTapAsk);
+  }).catch(() => {});
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && changes.doubleTapAsk) {
+      quickAskEnabled = Boolean(changes.doubleTapAsk.newValue);
+    }
+  });
+
+  function isEditableTarget(target: EventTarget | null): boolean {
+    const element = target as HTMLElement | null;
+    if (!element || !element.tagName) return false;
+    const tag = element.tagName.toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || element.isContentEditable;
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (!quickAskEnabled || event.repeat || event.key.toLowerCase() !== QUICK_ASK_KEY) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+
+    const selection = window.getSelection()?.toString().trim() || '';
+    if (!selection) {
+      lastQuickAskTap = 0;
+      return;
+    }
+
+    // While text is selected, keep the key away from page shortcuts (e.g. Gmail's
+    // "a" = reply all) so the first tap of a double-tap does not trigger them.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const now = Date.now();
+    if (now - lastQuickAskTap > DOUBLE_TAP_MS) {
+      lastQuickAskTap = now;
+      return;
+    }
+
+    lastQuickAskTap = 0;
+    try {
+      chrome.runtime.sendMessage({ type: 'ask-selection', selection }).catch(() => {});
+    } catch (e) {
+      // Extension was reloaded; this orphaned script can no longer reach it.
+    }
+  }, true);
+
   chrome.runtime.onMessage.addListener(
     (message: OverlayMessage, _sender, sendResponse) => {
       if (message && message.type === 'show-overlay') {

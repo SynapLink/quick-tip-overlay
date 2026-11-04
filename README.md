@@ -5,6 +5,7 @@ A Chrome MV3 extension that sends selected text to a configured provider from th
 ## Features
 
 - Right-click selected text and choose **Ask**
+- Optional **Double-tap A to ask** (popup toggle): select text and press `A` twice quickly to ask without the context menu. Ignored while typing in inputs or editable fields, and with Ctrl/Alt/Shift/Cmd held
 - Supports Gemini, OpenAI-compatible, Anthropic, xAI, and custom REST configurations
 - Editable system prompt and prompt template with `{{selection}}`, `{{simpleWordLimit}}`, and `{{complexWordLimit}}` placeholders
 - Optional **reference file**: attach a PDF or text document (`.txt`, `.md`, `.csv`, `.json`, ...) in settings and it is sent with every query as context. Text is prepended automatically, or placed wherever `{{fileContent}}` / `{{fileName}}` appear in the template; PDFs (up to 5 MB) are sent as native documents to Gemini, Claude, and OpenAI (not supported for xAI or custom endpoints). Stored in `chrome.storage.local`, text capped at 200k characters, and toggleable from the popup

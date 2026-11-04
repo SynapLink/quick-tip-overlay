@@ -781,13 +781,18 @@ async function handleContextMenuClick(
   info: chrome.contextMenus.OnClickData,
   tab?: chrome.tabs.Tab
 ) {
+  await askAboutSelection(info.selectionText || '', tab);
+}
+
+// Shared by the context menu and the double-tap keyboard shortcut.
+async function askAboutSelection(rawSelection: string, tab?: chrome.tabs.Tab) {
   const now = Date.now();
   if (now - lastClickTime < RATE_LIMIT_MS) {
     return;
   }
   lastClickTime = now;
 
-  const selection = info.selectionText?.trim() || '';
+  const selection = rawSelection.trim();
   if (!selection || !tab?.id) {
     return;
   }
@@ -866,7 +871,12 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.contextMenus.onClicked.addListener(handleContextMenuClick);
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'ask-selection') {
+    askAboutSelection(String(message.selection || ''), sender.tab);
+    return false;
+  }
+
   if (message?.type === 'test-provider') {
     (async () => {
       try {
